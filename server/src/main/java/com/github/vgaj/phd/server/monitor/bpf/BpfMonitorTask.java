@@ -34,7 +34,6 @@ import com.github.vgaj.phd.server.monitor.MonitorTaskFilterUpdateInterface;
 import com.github.vgaj.phd.server.store.TrafficDataRecorder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
@@ -47,7 +46,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
-@ConditionalOnProperty(name = "phd.use.bpf", havingValue = "true", matchIfMissing = true)
 public class BpfMonitorTask implements MonitorTaskFilterUpdateInterface {
 
     private final Set<SourceAndDestinationAddress> addressesToIgnore = ConcurrentHashMap.newKeySet();

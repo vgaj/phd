@@ -20,8 +20,8 @@
 		</dependency>
 
 		<dependency>
-			<groupId>org.pcap4j</groupId>
-			<artifactId>pcap4j-core</artifactId>
+			<groupId>net.java.dev.jna</groupId>
+			<artifactId>jna</artifactId>
 		</dependency>
 
 		<dependency>

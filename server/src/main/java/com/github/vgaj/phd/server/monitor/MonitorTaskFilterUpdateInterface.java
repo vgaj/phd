@@ -29,7 +29,7 @@ import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import java.util.Set;
 
 /**
- * General interface to update the filter list for either BPF or PCAP
+ * Interface to update the BPF filter list
  */
 public interface MonitorTaskFilterUpdateInterface {
     void updateFilter(Set<SourceAndDestinationAddress> addressesToExclude);
