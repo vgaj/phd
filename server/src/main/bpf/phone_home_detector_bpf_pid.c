@@ -1,5 +1,5 @@
 /*
-Copyright (c) 2022-2024 Viru Gajanayake
+Copyright (c) 2022-2026 Viru Gajanayake
 
 This program is dual-licensed under the MIT License and the GNU General Public License (GPL), at your option. You may choose either license or both.
 

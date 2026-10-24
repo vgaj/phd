@@ -4,11 +4,11 @@ Upstream-Contact: Viru Gajanayake <viru.gajanayake@yahoo.com>
 Source: https://github.com/vgaj/phd
 
 Files: *
-Copyright: 2024 Viru Gajanayake <viru.gajanayake@yahoo.com>
+Copyright: 2026 Viru Gajanayake <viru.gajanayake@yahoo.com>
 License: GPL-3.0+
 
 Files: debian/*
-Copyright: 2024 Viru Gajanayake <viru.gajanayake@yahoo.com>
+Copyright: 2026 Viru Gajanayake <viru.gajanayake@yahoo.com>
 License: GPL-3.0+
 
 License: GPL-3.0+
