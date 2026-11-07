@@ -62,11 +62,17 @@ void process_packet_common(void *data_end, void *data)
                 __u32 *value = bpf_map_lookup_elem(&IP_TO_COUNT_MAP, &saddr_daddr);
                 if (value)
                 {
-                    *value += length;
+                    // Atomic as the same key can be updated from multiple CPUs
+                    __sync_fetch_and_add(value, length);
                 }
-                else
+                else if (bpf_map_update_elem(&IP_TO_COUNT_MAP, &saddr_daddr, &length, BPF_NOEXIST) != 0)
                 {
-                    bpf_map_update_elem(&IP_TO_COUNT_MAP, &saddr_daddr, &length, BPF_NOEXIST);
+                    // Another CPU inserted the key first so add to that instead
+                    value = bpf_map_lookup_elem(&IP_TO_COUNT_MAP, &saddr_daddr);
+                    if (value)
+                    {
+                        __sync_fetch_and_add(value, length);
+                    }
                 }
             }
         }

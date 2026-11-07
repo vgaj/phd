@@ -100,9 +100,7 @@ public class LibBpfWrapper {
 
         int bpf_map_get_next_key(int fd, Pointer key, Pointer next_key);
 
-        void bpf_map_lookup_elem(int fd, Pointer key, Pointer value) throws LastErrorException;
-
-        void bpf_map_delete_elem(int fd, Pointer key) throws LastErrorException;
+        void bpf_map_lookup_and_delete_elem(int fd, Pointer key, Pointer value) throws LastErrorException;
     }
 
     public String getMapName(int fd) throws LastErrorException {
@@ -165,27 +163,17 @@ public class LibBpfWrapper {
         }
 
         try {
-            boolean isFirst = true;
-            boolean isLast = false;
-            while (!isLast) {
-                if (isFirst) {
-                    current_key.setLong(0, 0);
-                }
+            // A null key gets the first key in the map
+            int ret = LibBpf.INSTANCE.bpf_map_get_next_key(mapFd, null, current_key);
+            while (ret == 0) {
+                // Get the next key while the current key still exists so iteration continues from it
+                ret = LibBpf.INSTANCE.bpf_map_get_next_key(mapFd, current_key, next_key);
 
-                int ret = LibBpf.INSTANCE.bpf_map_get_next_key(mapFd, current_key, next_key);
-                isLast = (ret != 0);
-
-                if (!isLast) {
-                    LibBpf.INSTANCE.bpf_map_lookup_elem(mapFd, next_key, value);
-                    resultAdder.accept(next_key, value);
-                }
-
-                if (!isFirst) {
-                    LibBpf.INSTANCE.bpf_map_delete_elem(mapFd, current_key);
-                }
+                // Read and remove atomically so updates made between a lookup and delete aren't lost
+                LibBpf.INSTANCE.bpf_map_lookup_and_delete_elem(mapFd, current_key, value);
+                resultAdder.accept(current_key, value);
 
                 current_key.setLong(0, next_key.getLong(0));
-                isFirst = false;
             }
         } catch (LastErrorException e) {
             messages.addError("Native error occurred when querying map", e);
