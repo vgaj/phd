@@ -11,3 +11,11 @@ flowchart TD
     ACA --> CUT
     ACA --> RST((ResultsSaveTask))
     RST --> XML[XML Results]
+
+    XDP --> TSH((tshark))
+    TSH --> TSM((TsharkSniMonitor))
+    TSM --> SNI[DestinationSniLookup]
+    SNI --> RST
+    SNI --> RQP((ResultsQueryProcessor))
+    ACA --> RQP
+    RQP --> DSP[CLI / UI Results]

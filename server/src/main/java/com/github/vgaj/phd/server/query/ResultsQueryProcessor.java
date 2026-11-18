@@ -31,6 +31,7 @@ import com.github.vgaj.phd.common.util.EpochMinuteUtil;
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.analysis.AnalysisCache;
 import com.github.vgaj.phd.server.data.DataForAddress;
+import com.github.vgaj.phd.server.lookup.DestinationSniLookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 import com.github.vgaj.phd.server.result.AnalysisResult;
@@ -59,6 +60,9 @@ public class ResultsQueryProcessor {
 
     @Autowired
     private AnalysisCache analyserCache;
+
+    @Autowired
+    private DestinationSniLookup destinationSniLookup;
 
     @Value("${phd.display.maximum.data.for.host}")
     private Integer maxDataToShowForHost;
@@ -124,8 +128,10 @@ public class ResultsQueryProcessor {
                 }
 
                 if (score > 0) {
+                    destinationSniLookup.updateAddress(address);
                     DisplayResult displayResult = new DisplayResult(
                             address.getDesinationHostString(),
+                            address.getDestinationSni(),
                             address.getDesinationAddressString(),
                             address.getSourceAddressString(),
                             address.getSourceAddressExtraDetails(),

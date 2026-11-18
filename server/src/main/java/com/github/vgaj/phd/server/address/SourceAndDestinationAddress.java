@@ -30,6 +30,7 @@ import com.github.vgaj.phd.server.lookup.SourceIpToDnsNameLookup;
 import com.github.vgaj.phd.server.lookup.SourceIpToMacAddressLookup;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -58,6 +59,13 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
 
     @Getter
     private String reverseDestinationHostname = null;
+
+    /**
+     * The last known TLS Server Name Indication sent to the destination (null if unknown)
+     */
+    @Getter
+    @Setter
+    private volatile String destinationSni = null;
 
     @Getter
     private String sourceAddressExtraDetails = null;

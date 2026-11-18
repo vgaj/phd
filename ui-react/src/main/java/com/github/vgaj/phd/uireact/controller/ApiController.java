@@ -112,9 +112,19 @@ public class ApiController {
                     : "Unknown Source";
         }
 
+        // If the SNI is known it is shown in preference to the hostname, but flagged so that it is clear it is an SNI
+        String destinationName = null;
+        boolean destinationNameIsSni = false;
+        if (result.destinationSni() != null && !result.destinationSni().isBlank()) {
+            destinationName = result.destinationSni();
+            destinationNameIsSni = true;
+        } else if (!result.destinationIpAddress().equals(result.destinationHostName())) {
+            destinationName = result.destinationHostName();
+        }
+
         String destination = result.destinationIpAddress();
-        if (!result.destinationIpAddress().equals(result.destinationHostName())) {
-            destination += " - " + result.destinationHostName();
+        if (destinationName != null) {
+            destination += destinationNameIsSni ? " - SNI: " + destinationName : " - " + destinationName;
         }
 
         List<String> details = new ArrayList<>();
@@ -128,6 +138,8 @@ public class ApiController {
                 destination,
                 result.sourceIpAddress(),
                 result.destinationIpAddress(),
+                destinationName,
+                destinationNameIsSni,
                 EpochMinuteUtil.toString(result.lastSeenEpochMinute()),
                 result.isCurrent() ? "Yes" : "No",
                 String.valueOf(result.score()),

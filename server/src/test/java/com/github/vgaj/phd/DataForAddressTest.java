@@ -25,7 +25,7 @@ SOFTWARE.
 package com.github.vgaj.phd;
 
 import com.github.vgaj.phd.server.data.DataForAddress;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;

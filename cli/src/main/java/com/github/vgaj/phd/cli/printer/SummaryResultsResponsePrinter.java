@@ -104,11 +104,21 @@ public class SummaryResultsResponsePrinter implements ResponsePrinter {
                 }
                 sb.append("  ");
                 sb.append(r.destinationIpAddress());
-                if (!r.destinationIpAddress().equals(r.destinationHostName())) {
+                boolean hasSni = r.destinationSni() != null && !r.destinationSni().isBlank();
+                boolean hasHostName = r.destinationHostName() != null && !r.destinationIpAddress().equals(r.destinationHostName());
+                if (hasSni) {
+                    // SNI is shown in preference to the hostname, but labelled so that it is not mistaken for one
+                    sb.append(" (SNI: ").append(r.destinationSni()).append(")");
+                } else if (hasHostName) {
                     sb.append(" (").append(r.destinationHostName()).append(")");
                 }
                 sb.append(System.lineSeparator());
                 if (showExtraInfo) {
+                    if (hasSni && hasHostName) {
+                        sb.append("    Hostname: ")
+                                .append(r.destinationHostName())
+                                .append(System.lineSeparator());
+                    }
                     sb.append("    Last Seen: ")
                             .append(EpochMinuteUtil.toString(r.lastSeenEpochMinute()))
                             .append(System.lineSeparator());

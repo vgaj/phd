@@ -56,12 +56,6 @@
       </dependency>
 
       <dependency>
-        <groupId>junit</groupId>
-        <artifactId>junit</artifactId>
-        <version>4.13.2</version>
-      </dependency>
-
-      <dependency>
         <groupId>com.github.vgaj.phd</groupId>
         <artifactId>phd-common</artifactId>
         <version>${revision}</version>
@@ -132,9 +126,43 @@
           <artifactId>maven-clean-plugin</artifactId>
           <version>3.5.0</version>
         </plugin>
+        <plugin>
+          <!-- The default (2.12.4) does not support JUnit 5 so those tests were silently skipped -->
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>3.5.5</version>
+        </plugin>
 
       </plugins>
     </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <!-- Tests use JUnit 5 only (via spring-boot-starter-test), so fail the build if JUnit 4 creeps back in -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <version>3.2.1</version>
+        <executions>
+          <execution>
+            <id>ban-junit4</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <bannedDependencies>
+                  <excludes>
+                    <exclude>junit:junit</exclude>
+                    <exclude>org.junit.vintage:junit-vintage-engine</exclude>
+                  </excludes>
+                  <message>JUnit 4 is not used in this project, use JUnit 5 (org.junit.jupiter) instead</message>
+                </bannedDependencies>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
 
   <modules>

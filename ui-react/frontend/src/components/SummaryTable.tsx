@@ -19,6 +19,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
+import Tooltip from '@mui/material/Tooltip';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 
@@ -135,7 +136,18 @@ export default function SummaryTable() {
                   <>
                     <TableRow key={key} hover>
                       <TableCell>{row.source}</TableCell>
-                      <TableCell>{row.destination}</TableCell>
+                      <TableCell>
+                        {row.destinationIp}
+                        {row.destinationName && (row.destinationNameIsSni ? (
+                          <>
+                            {' - '}
+                            <Tooltip title="TLS Server Name Indication (SNI) seen in traffic to this address, not a DNS hostname">
+                              <Chip label="SNI" size="small" variant="outlined" color="info" sx={{ mr: 0.5, height: 18, fontSize: '0.7rem' }} />
+                            </Tooltip>
+                            {row.destinationName}
+                          </>
+                        ) : ` - ${row.destinationName}`)}
+                      </TableCell>
                       <TableCell>{row.lastSeen}</TableCell>
                       <TableCell>
                         <Chip

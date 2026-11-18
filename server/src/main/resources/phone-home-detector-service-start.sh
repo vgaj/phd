@@ -42,6 +42,7 @@ HOTSPOT_NIC_FILE="$(dirname "$0")/hotspotnic"
 
 if [ -f "$HOTSPOT_NIC_FILE" ] && [ -s "$HOTSPOT_NIC_FILE" ]; then
     HOTSPOT_NIC=$(cat $HOTSPOT_NIC_FILE)
+    SNI_INTERFACES="$HOTSPOT_NIC"
     echo "Setting up XDP monitoring on $HOTSPOT_NIC"
 
     ip link set dev $HOTSPOT_NIC xdp obj /usr/share/phone-home-detector/phone_home_detector_bpf_count.o sec xdp_phone_home_detector_bpf_count
@@ -53,10 +54,12 @@ if [ -f "$HOTSPOT_NIC_FILE" ] && [ -s "$HOTSPOT_NIC_FILE" ]; then
     fi
 else
     found_any_interface=false
+    SNI_INTERFACES=""
     for iface in /sys/class/net/*; do
       if [ "$(cat "$iface"/operstate)" = "up" ]; then
         found_any_interface=true
         interface=$(basename "$iface")
+        SNI_INTERFACES="${SNI_INTERFACES:+$SNI_INTERFACES,}$interface"
 
         echo "Checking $interface ..."
         tc qdisc show dev "$interface" | grep clsact > /dev/null
@@ -94,5 +97,7 @@ else
     fi
 fi
 
-/usr/bin/java -Djava.net.preferIPv4Stack=true -jar /usr/share/phone-home-detector/phd-server.jar
+# The NICs are passed in so that tshark can monitor them for the TLS SNI
+echo "Tracking SNI on: $SNI_INTERFACES"
+/usr/bin/java -Djava.net.preferIPv4Stack=true -jar /usr/share/phone-home-detector/phd-server.jar --phd.sni.interfaces="$SNI_INTERFACES"
 

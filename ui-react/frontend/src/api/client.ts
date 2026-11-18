@@ -7,6 +7,8 @@ export interface SummaryResult {
   destination: string;
   sourceIp: string;
   destinationIp: string;
+  destinationName: string | null;
+  destinationNameIsSni: boolean;
   lastSeen: string;
   isCurrent: string;
   score: string;

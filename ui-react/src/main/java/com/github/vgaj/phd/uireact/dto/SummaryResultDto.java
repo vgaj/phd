@@ -31,6 +31,8 @@ public record SummaryResultDto(
         String destination,
         String sourceIp,
         String destinationIp,
+        String destinationName,
+        boolean destinationNameIsSni,
         String lastSeen,
         String isCurrent,
         String score,

@@ -25,7 +25,7 @@ SOFTWARE.
 package com.github.vgaj.phd;
 
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;

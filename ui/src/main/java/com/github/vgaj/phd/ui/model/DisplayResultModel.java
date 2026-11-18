@@ -56,7 +56,9 @@ public class DisplayResultModel {
             source = !result.probableExecutableDetails().isBlank() ? ExecutableDetails.getCommand(result.probableExecutableDetails()) : "Unknown Source";
         }
         destination = result.destinationIpAddress();
-        if (!result.destinationIpAddress().equals(result.destinationHostName())) {
+        if (result.destinationSni() != null && !result.destinationSni().isBlank()) {
+            destination += " - SNI: " + result.destinationSni();
+        } else if (!result.destinationIpAddress().equals(result.destinationHostName())) {
             destination += " - " + result.destinationHostName();
         }
         sourceIp = result.sourceIpAddress();

@@ -48,7 +48,7 @@ import java.util.stream.Stream;
 @Component
 public class SourceAndDestinationAddressFactory {
     private final MessageInterface messages = Messages.getLogger(this.getClass());
-    private List<InetAddress> localAddresses = null;
+    private volatile List<InetAddress> localAddresses = null;
 
     private Stream<InetAddress> getLocalAddressesStream() {
         if (localAddresses == null) {
@@ -85,11 +85,21 @@ public class SourceAndDestinationAddressFactory {
                 address.getByte(4), address.getByte(5), address.getByte(6), address.getByte(7),
                 address.getByte(0), address.getByte(1), address.getByte(2), address.getByte(3)
         );
+        clearSourceIfLocal(sourceAndDestinationAddress);
+        return sourceAndDestinationAddress;
+    }
+
+    public SourceAndDestinationAddress createForSourceAndDestinationAddress(InetAddress source, InetAddress destination) {
+        SourceAndDestinationAddress sourceAndDestinationAddress = new SourceAndDestinationAddress(source, destination);
+        clearSourceIfLocal(sourceAndDestinationAddress);
+        return sourceAndDestinationAddress;
+    }
+
+    private void clearSourceIfLocal(SourceAndDestinationAddress sourceAndDestinationAddress) {
         getLocalAddressesStream().forEach(localAddress -> {
             if (sourceAndDestinationAddress.doesSourceMatch(localAddress)) {
                 sourceAndDestinationAddress.clearSourceAddress();
             }
         });
-        return sourceAndDestinationAddress;
     }
 }
