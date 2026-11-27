@@ -40,5 +40,7 @@ public interface AnalysisResult {
 
     List<Pair<TransferSizeBytes, TransferCount>> getTransferSizeCount();
 
+    List<SniIntervalCount> getSniIntervalCount();
+
     AnalysisResult merge(AnalysisResult other);
 }

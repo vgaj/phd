@@ -74,6 +74,39 @@ public class RawDataProcessorUtil {
         return result;
     }
 
+    /**
+     * Helper to get, for each SNI, a map of interval (minutes) to number of times that interval was seen
+     * between consecutive connections with that SNI.
+     * Only SNIs where every interval is at least the minimum interval are included, which excludes SNIs
+     * that are connected to frequently (e.g. web browsing). SNIs that were only seen once have no intervals
+     * so are also excluded.
+     *
+     * @param minutesForSni      Raw data - SNI -> epoch minutes that the SNI was seen at
+     * @param minIntervalMinutes The minimum interval between connections that is of interest
+     */
+    public Map<String, Map<TransferIntervalMinutes, TransferCount>> getSniIntervalCounts(
+            Map<String, List<Long>> minutesForSni, int minIntervalMinutes) {
+        Map<String, Map<TransferIntervalMinutes, TransferCount>> results = new TreeMap<>();
+        minutesForSni.forEach((sni, minutes) -> {
+            List<Long> sortedMinutes = minutes.stream().distinct().sorted().toList();
+            Map<TransferIntervalMinutes, TransferCount> intervalCounts = new TreeMap<>(
+                    Comparator.comparingInt(TransferIntervalMinutes::getInterval));
+            boolean allIntervalsAboveMinimum = true;
+            for (int i = 1; i < sortedMinutes.size(); i++) {
+                int interval = (int) (sortedMinutes.get(i) - sortedMinutes.get(i - 1));
+                if (interval < minIntervalMinutes) {
+                    allIntervalsAboveMinimum = false;
+                    break;
+                }
+                intervalCounts.merge(TransferIntervalMinutes.of(interval), TransferCount.of(1), TransferCount::merge);
+            }
+            if (allIntervalsAboveMinimum && !intervalCounts.isEmpty()) {
+                results.put(sni, intervalCounts);
+            }
+        });
+        return results;
+    }
+
     public Map<TransferSizeBytes, TransferCount> getDataSizeFrequenciesFromRaw(List<Map.Entry<TransferTimestamp, TransferSizeBytes>> dataForAddress) {
         return getDataSizeFrequencies(dataForAddress.stream().map(e -> e.getValue()).collect(Collectors.toList()));
     }

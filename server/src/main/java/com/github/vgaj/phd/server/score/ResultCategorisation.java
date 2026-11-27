@@ -24,6 +24,7 @@ SOFTWARE.
 
 package com.github.vgaj.phd.server.score;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface ResultCategorisation {
@@ -38,6 +39,14 @@ public interface ResultCategorisation {
     boolean areMostTransfersTheSameSize_c22();
 
     boolean areSomeTransfersTheSameSize_c23();
+
+    boolean areAllIntervalsTheSameForAnySni_c31();
+
+    boolean areMostIntervalsTheSameForAnySni_c32();
+
+    boolean areSomeIntervalsTheSameForAnySni_c33();
+
+    List<SniIntervalCategorisation> getSniIntervalCategorisations();
 
     boolean isRuntimeLongEnoughToDecideIfResultIsCurrent();
 

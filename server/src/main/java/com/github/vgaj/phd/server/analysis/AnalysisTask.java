@@ -28,12 +28,16 @@ import com.github.vgaj.phd.common.util.EpochMinuteUtil;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 import com.github.vgaj.phd.server.result.AnalysisResult;
+import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
+import com.github.vgaj.phd.server.store.SniDataStore;
 import com.github.vgaj.phd.server.store.TrafficDataStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 
 @Component
 public class AnalysisTask {
@@ -42,6 +46,8 @@ public class AnalysisTask {
     private AnalysisCache analysisCache;
     @Autowired
     private TrafficDataStore trafficDataStore;
+    @Autowired
+    private SniDataStore sniDataStore;
     @Autowired
     private RawDataProcessorInterface analyser;
 
@@ -53,9 +59,17 @@ public class AnalysisTask {
         // Only process new data
         long epochMinuteReference = EpochMinuteUtil.now() - 1;
 
-        trafficDataStore.getAddressesWithDataSince(epochMinuteReference).forEach(address -> {
+        // Addresses from the traffic data store are added first as those are the instances
+        // that have had the hostname and other display details looked up
+        Set<SourceAndDestinationAddress> addresses = new LinkedHashSet<>(trafficDataStore.getAddressesWithDataSince(epochMinuteReference));
+        addresses.addAll(sniDataStore.getAddressesWithDataSince(epochMinuteReference));
+
+        addresses.forEach(address -> {
             Optional<AnalysisResult> result = analyser.processRawData(address);
             if (result.isPresent()) {
+                // Addresses from the SNI data store will not have had the display details looked up.
+                // This does nothing if the lookup has already been queued for this instance.
+                trafficDataStore.queueHostDetailsLookup(address);
                 analysisCache.putCurrentResult(address, result.get());
             } else {
                 analysisCache.removeCurrentResult(address);

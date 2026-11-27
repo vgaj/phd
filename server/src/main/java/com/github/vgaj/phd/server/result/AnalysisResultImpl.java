@@ -30,6 +30,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.*;
+import java.util.stream.Stream;
 
 /**
  * Store the results from analysing the data
@@ -73,6 +74,22 @@ public class AnalysisResultImpl implements AnalysisResult {
         return dataSizes;
     }
 
+    /**
+     * SNI INTERVAL - List of: SNI, interval in minutes -> number of times
+     */
+    private List<SniIntervalCount> sniIntervals = new ArrayList<>();
+
+    public void addSniIntervalCount(String sni, TransferIntervalMinutes intervalMinutes, TransferCount numberOfTimes) {
+        sniIntervals.add(SniIntervalCount.of(sni, intervalMinutes, numberOfTimes));
+    }
+
+    @JsonIgnore
+    @Override
+    public List<SniIntervalCount> getSniIntervalCount() {
+        // Results saved before SNI intervals were added will not have this
+        return sniIntervals != null ? sniIntervals : List.of();
+    }
+
     @Override
     public AnalysisResult merge(AnalysisResult other) {
         AnalysisResultImpl combinedResult = new AnalysisResultImpl();
@@ -86,6 +103,14 @@ public class AnalysisResultImpl implements AnalysisResult {
         this.dataSizes.forEach(size -> combinedSizes.put(size.getKey(), size.getValue()));
         other.getTransferSizeCount().forEach(size -> combinedSizes.merge(size.getKey(), size.getValue(), TransferCount::merge));
         combinedSizes.forEach((size, count) -> combinedResult.addTransferSizeCount(size, count));
+
+        // Keyed on SNI then interval, kept in insertion order
+        LinkedHashMap<String, LinkedHashMap<TransferIntervalMinutes, TransferCount>> combinedSniIntervals = new LinkedHashMap<>();
+        Stream.concat(this.getSniIntervalCount().stream(), other.getSniIntervalCount().stream())
+                .forEach(s -> combinedSniIntervals.computeIfAbsent(s.getSni(), k -> new LinkedHashMap<>())
+                        .merge(s.getInterval(), s.getCount(), TransferCount::merge));
+        combinedSniIntervals.forEach((sni, intervalsForSni) ->
+                intervalsForSni.forEach((interval, count) -> combinedResult.addSniIntervalCount(sni, interval, count)));
 
         combinedResult.setLastSeenEpochMinute(
                 this.getLastSeenEpochMinute() > other.getLastSeenEpochMinute() ? this.getLastSeenEpochMinute() : other.getLastSeenEpochMinute());

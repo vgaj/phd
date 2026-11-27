@@ -29,12 +29,14 @@ import com.github.vgaj.phd.common.util.Pair;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 import com.github.vgaj.phd.server.result.AnalysisResult;
+import com.github.vgaj.phd.server.result.SniIntervalCount;
 import com.github.vgaj.phd.server.result.TransferCount;
 import com.github.vgaj.phd.server.result.TransferIntervalMinutes;
 import com.github.vgaj.phd.server.result.TransferSizeBytes;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.lang.management.ManagementFactory;
+import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -132,6 +134,105 @@ public class ResultCategorisationImpl implements ResultCategorisation {
         return result.getTransferSizeCount().stream().filter(pair -> pair.getValue().getCount() >= minCountOfSameSize);
     }
 
+    /////////////////
+    /// SNI Interval Rules
+    /// The interval rules are applied to the intervals for each SNI separately,
+    /// and the rule is met if it is met for any of the SNIs
+    /////////////////
+
+    @Override
+    public boolean areAllIntervalsTheSameForAnySni_c31() {
+        return getSnis().stream().anyMatch(this::areAllIntervalsTheSameForSni);
+    }
+
+    @Override
+    public boolean areMostIntervalsTheSameForAnySni_c32() {
+        return getSnis().stream().anyMatch(this::areMostIntervalsTheSameForSni);
+    }
+
+    @Override
+    public boolean areSomeIntervalsTheSameForAnySni_c33() {
+        return getSnis().stream().anyMatch(this::areSomeIntervalsTheSameForSni);
+    }
+
+    @Override
+    public List<SniIntervalCategorisation> getSniIntervalCategorisations() {
+        return getSnis().stream()
+                .filter(this::areSomeIntervalsTheSameForSni)
+                .map(sni -> new SniIntervalCategorisation(sni, getLevelForSni(sni), getMostCommonIntervalForSni(sni).orElse(0)))
+                .toList();
+    }
+
+    private SniIntervalCategorisation.Level getLevelForSni(String sni) {
+        if (areAllIntervalsTheSameForSni(sni)) {
+            return SniIntervalCategorisation.Level.ALL;
+        } else if (areMostIntervalsTheSameForSni(sni)) {
+            return SniIntervalCategorisation.Level.MOST;
+        } else {
+            return SniIntervalCategorisation.Level.SOME;
+        }
+    }
+
+    private boolean areAllIntervalsTheSameForSni(String sni) {
+        List<SniIntervalCount> intervalsForSni = getIntervalsForSni(sni);
+        return intervalsForSni.size() == 1 &&
+                intervalsForSni.get(0).getCount().getCount() >= minCountAtInterval;
+    }
+
+    private boolean areMostIntervalsTheSameForSni(String sni) {
+        int totalCount = getIntervalsForSni(sni).stream().mapToInt(s -> s.getCount().getCount()).sum();
+        Optional<Integer> countForMostCommonInterval = getSniIntervalsSorted(sni).map(s -> s.getCount().getCount()).findFirst();
+        if (totalCount > 0 && countForMostCommonInterval.isPresent()) {
+            return ((double) countForMostCommonInterval.get() / totalCount) > ((double) percentageOfIntervalsNeededForMostToBeSame / 100);
+        }
+        return false;
+    }
+
+    private boolean areSomeIntervalsTheSameForSni(String sni) {
+        return getRepeatedSniIntervalsStream(sni).findAny().isPresent();
+    }
+
+    private Optional<Integer> getMostCommonIntervalForSni(String sni) {
+        return getSniIntervalsSorted(sni).map(s -> s.getInterval().getInterval()).findFirst();
+    }
+
+    /**
+     * The most common interval across all SNIs, used where there is no byte interval to use
+     */
+    private Optional<Integer> getMostCommonSniInterval() {
+        return sortIntervalsByCountThenLongest(result.getSniIntervalCount().stream()
+                .filter(s -> s.getCount().getCount() >= minCountAtInterval))
+                .map(s -> s.getInterval().getInterval())
+                .findFirst();
+    }
+
+    private List<String> getSnis() {
+        return result.getSniIntervalCount().stream().map(SniIntervalCount::getSni).distinct().sorted().toList();
+    }
+
+    private List<SniIntervalCount> getIntervalsForSni(String sni) {
+        return result.getSniIntervalCount().stream().filter(s -> s.getSni().equals(sni)).toList();
+    }
+
+    private Stream<SniIntervalCount> getRepeatedSniIntervalsStream(String sni) {
+        return getIntervalsForSni(sni).stream().filter(s -> s.getCount().getCount() >= minCountAtInterval);
+    }
+
+    private Stream<SniIntervalCount> getSniIntervalsSorted(String sni) {
+        return sortIntervalsByCountThenLongest(getRepeatedSniIntervalsStream(sni));
+    }
+
+    private static Stream<SniIntervalCount> sortIntervalsByCountThenLongest(Stream<SniIntervalCount> intervals) {
+        return intervals.sorted((interval1, interval2) -> {
+            if (interval1.getCount().getCount() == interval2.getCount().getCount()) {
+                // If two intervals have the same count then return the longest
+                return interval2.getInterval().getInterval() - interval1.getInterval().getInterval();
+            } else {
+                return interval2.getCount().getCount() - interval1.getCount().getCount();
+            }
+        });
+    }
+
     private Stream<Pair<TransferIntervalMinutes, TransferCount>> getIntervalsSorted() {
         return getRepeatedTransferIntervalsStream()
                 .sorted((interval1, interval2) -> {
@@ -185,12 +286,21 @@ public class ResultCategorisationImpl implements ResultCategorisation {
     }
 
     /**
+     * The interval at which the destination is expected to be seen.
+     * This is the most common interval between data, or if there is no pattern in that,
+     * the most common interval between connections with the same SNI.
+     */
+    private Optional<Integer> getIntervalForCurrencyCheck() {
+        return getMostCommonInterval().or(this::getMostCommonSniInterval);
+    }
+
+    /**
      * Determines whether the application has been running for long enough that the
      * address for the result should have been seen
      */
     @Override
     public boolean isRuntimeLongEnoughToDecideIfResultIsCurrent() {
-        Optional<Integer> mostCommonInterval = getMostCommonInterval();
+        Optional<Integer> mostCommonInterval = getIntervalForCurrencyCheck();
 
         long uptimeMinutes = ManagementFactory.getRuntimeMXBean().getUptime() / 60000;
 
@@ -207,7 +317,7 @@ public class ResultCategorisationImpl implements ResultCategorisation {
      */
     @Override
     public boolean isResultCurrent() {
-        Optional<Integer> mostCommonInterval = getMostCommonInterval();
+        Optional<Integer> mostCommonInterval = getIntervalForCurrencyCheck();
 
         long minutesSinceLastSeen = EpochMinuteUtil.now() - result.getLastSeenEpochMinute();
 

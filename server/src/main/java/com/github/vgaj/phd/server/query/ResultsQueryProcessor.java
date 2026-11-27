@@ -68,6 +68,16 @@ public class ResultsQueryProcessor {
     private Integer maxDataToShowForHost;
 
     /**
+     * Order by the reversed destination hostname, with addresses that have not been looked up yet last.
+     * This must be a consistent ordering (e.g. not treat an address without a hostname as equal to
+     * everything) otherwise sorting can fail with "Comparison method violates its general contract".
+     */
+    public static final Comparator<SourceAndDestinationAddress> DISPLAY_ORDER =
+            Comparator.comparing(SourceAndDestinationAddress::getReverseDestinationHostname,
+                            Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                    .thenComparing(Comparator.naturalOrder()); // defaulting to SourceAndDestinationAddress.compareTo
+
+    /**
      * Generate the content for the main page
      */
     public DisplayContent getDisplayContent() {
@@ -76,16 +86,7 @@ public class ResultsQueryProcessor {
         // The addresses
         List<SourceAndDestinationAddress> addresses = analyserCache.getAddresses();
 
-        Collections.sort(addresses, new Comparator<SourceAndDestinationAddress>() {
-            @Override
-            public int compare(SourceAndDestinationAddress e1, SourceAndDestinationAddress e2) {
-                if (e1 == null || e1.getReverseDestinationHostname() == null || e2 == null || e2.getReverseDestinationHostname() == null) {
-                    return 0;
-                } else {
-                    return e1.getReverseDestinationHostname().compareTo(e2.getReverseDestinationHostname());
-                }
-            }
-        });
+        addresses.sort(DISPLAY_ORDER);
 
         addresses.forEach(address ->
         {
@@ -126,6 +127,18 @@ public class ResultsQueryProcessor {
                     DisplayResultLine resultLine = new DisplayResultLine("some data sizes are repeated", sizeSubMessages.toArray(new String[0]));
                     resultLines.add(resultLine);
                 }
+                resultCategorisation.getSniIntervalCategorisations().forEach(sniCategorisation -> {
+                    String sni = sniCategorisation.sni();
+                    String[] sniIntervalSubMessages = result.getSniIntervalCount().stream()
+                            .filter(r -> r.getSni().equals(sni))
+                            .map(r -> r.getInterval() + " min, " + r.getCount() + " times")
+                            .toArray(String[]::new);
+                    resultLines.add(switch (sniCategorisation.level()) {
+                        case ALL -> new DisplayResultLine("all intervals for SNI " + sni + " are " + sniCategorisation.mostCommonInterval() + " minutes", new String[0]);
+                        case MOST -> new DisplayResultLine("most intervals for SNI " + sni + " are " + sniCategorisation.mostCommonInterval() + " minutes", sniIntervalSubMessages);
+                        case SOME -> new DisplayResultLine("some intervals for SNI " + sni + " are the same", sniIntervalSubMessages);
+                    });
+                });
 
                 if (score > 0) {
                     destinationSniLookup.updateAddress(address);

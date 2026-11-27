@@ -3,6 +3,7 @@ package com.github.vgaj.phd.server.monitor.sni;
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddressFactory;
 import com.github.vgaj.phd.server.lookup.DestinationSniLookup;
+import com.github.vgaj.phd.server.store.SniDataStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -46,6 +47,8 @@ public class TsharkSniMonitorTest {
         TsharkSniMonitor monitor = makeMonitor("eth0");
         DestinationSniLookup lookup = new DestinationSniLookup();
         ReflectionTestUtils.setField(monitor, "destinationSniLookup", lookup);
+        SniDataStore sniDataStore = new SniDataStore();
+        ReflectionTestUtils.setField(monitor, "sniDataStore", sniDataStore);
         ReflectionTestUtils.setField(monitor, "addressFactory", new SourceAndDestinationAddressFactory());
 
         monitor.processLine("203.0.113.5\t93.184.216.34\tsni.example.org");
@@ -54,5 +57,6 @@ public class TsharkSniMonitorTest {
         SourceAndDestinationAddress address = new SourceAndDestinationAddress(
                 InetAddress.getByName("203.0.113.5"), InetAddress.getByName("93.184.216.34"));
         assertEquals("sni.example.org", lookup.getSniForAddress(address));
+        assertEquals(1, sniDataStore.getCopyOfData(address).get("sni.example.org").size());
     }
 }

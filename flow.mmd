@@ -15,6 +15,8 @@ flowchart TD
     XDP --> TSH((tshark))
     TSH --> TSM((TsharkSniMonitor))
     TSM --> SNI[DestinationSniLookup]
+    TSM --> SDS[SniDataStore]
+    SDS --> ANA
     SNI --> RST
     SNI --> RQP((ResultsQueryProcessor))
     ACA --> RQP

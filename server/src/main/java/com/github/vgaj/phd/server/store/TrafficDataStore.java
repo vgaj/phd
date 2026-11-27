@@ -58,7 +58,15 @@ public class TrafficDataStore implements TrafficDataRecorder {
         );
     }
 
-    private void queueHostDetailsLookup(SourceAndDestinationAddress host) {
+    /**
+     * Look up the details of the address that are used for display purposes in a background thread.
+     * This is only done once for each instance of an address.
+     */
+    public void queueHostDetailsLookup(SourceAndDestinationAddress host) {
+        if (!host.markDetailsLookupQueued()) {
+            // Already queued (or done) for this instance
+            return;
+        }
         try {
             // The details that this looks up are only used for display purposes and these
             // are time-consuming to execute so we do that in background threads.
@@ -73,6 +81,8 @@ public class TrafficDataStore implements TrafficDataRecorder {
                     }
             );
         } catch (RejectedExecutionException ex) {
+            // Allow it to be queued again later
+            host.clearDetailsLookupQueued();
             messages.addError("Unable to queue host details lookup for " + host.getSourceAndDestinationAddressString());
         }
     }

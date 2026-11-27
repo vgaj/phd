@@ -27,6 +27,7 @@ package com.github.vgaj.phd.server.analysis;
 import com.github.vgaj.phd.common.util.EpochMinuteUtil;
 import com.github.vgaj.phd.server.data.TransferTimestamp;
 import com.github.vgaj.phd.server.lookup.HostToExecutableLookup;
+import com.github.vgaj.phd.server.store.SniDataStore;
 import com.github.vgaj.phd.server.store.TrafficDataStore;
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 
@@ -41,6 +42,9 @@ import java.util.*;
 public class RawDataProcessor implements RawDataProcessorInterface {
     @Autowired
     private TrafficDataStore trafficDataStore;
+
+    @Autowired
+    private SniDataStore sniDataStore;
 
     @Autowired
     private HostToExecutableLookup hostToExecutableLookup;
@@ -61,6 +65,44 @@ public class RawDataProcessor implements RawDataProcessorInterface {
      */
     public Optional<AnalysisResult> processRawData(SourceAndDestinationAddress address) {
         AnalysisResultImpl result = new AnalysisResultImpl();
+        boolean isByteResultFound = processByteData(address, result);
+        boolean isSniResultFound = processSniData(address, result);
+
+        if (isByteResultFound || isSniResultFound) {
+            long lastSeenFromBytes = isByteResultFound ? trafficDataStore.getDataForAddress(address).getLatestEpochMinute() : 0L;
+            long lastSeenFromSni = isSniResultFound ? sniDataStore.getLatestEpochMinute(address) : 0L;
+            result.setLastSeenEpochMinute(Math.max(lastSeenFromBytes, lastSeenFromSni));
+
+            // Set the probable last executable
+            // Definitely not guaranteed to be correct, it's just the last exe connecting to that host
+            String executable = hostToExecutableLookup.getProcessForAddress(address);
+            result.setProbableExecutable(executable != null ? executable : " ");
+
+            return Optional.of(result);
+        } else {
+            /* For testing
+            if (true)
+            {
+                result.addRepeatedInterval(TransferIntervalMinutes.of(13), TransferCount.of(42));
+                result.setLastSeenEpochMinute(monitorData.getDataForAddress(address).getLatestEpochMinute());
+                return Optional.of(result);
+            }
+            */
+
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Look for patterns in the interval and size of data sent to the address
+     *
+     * @return true if the minimal criteria is met and the results have been added
+     */
+    private boolean processByteData(SourceAndDestinationAddress address, AnalysisResultImpl result) {
+        if (trafficDataStore.getDataForAddress(address) == null) {
+            // e.g. only SNI data has been seen
+            return false;
+        }
 
         // List of:
         //  - time
@@ -94,28 +136,24 @@ public class RawDataProcessor implements RawDataProcessorInterface {
             // Map of transfer size in bytes -> number of transfers
             Map<TransferSizeBytes, TransferCount> dataFrequencies = rawDataProcessorUtil.getDataSizeFrequenciesFromRaw(dataForAddress);
             dataFrequencies.forEach(result::addTransferSizeCount);
-
-            // Set the last set time
-            result.setLastSeenEpochMinute(trafficDataStore.getDataForAddress(address).getLatestEpochMinute());
-
-            // Set the probable last executable
-            // Definitely not guaranteed to be correct, it's just the last exe connecting to that host
-            String executable = hostToExecutableLookup.getProcessForAddress(address);
-            result.setProbableExecutable(executable != null ? executable : " ");
-
-            return Optional.of(result);
-        } else {
-            /* For testing
-            if (true)
-            {
-                result.addRepeatedInterval(TransferIntervalMinutes.of(13), TransferCount.of(42));
-                result.setLastSeenEpochMinute(monitorData.getDataForAddress(address).getLatestEpochMinute());
-                return Optional.of(result);
-            }
-            */
-
-            return Optional.empty();
+            return true;
         }
+        return false;
+    }
+
+    /**
+     * Look for patterns in the interval between TLS connections with the same SNI to the address.
+     * This is independent of the byte data, so a pattern can be found even if the address has other
+     * frequent traffic (e.g. a CDN address that is also used for browsing).
+     *
+     * @return true if the minimal criteria is met for at least one SNI and the results have been added
+     */
+    private boolean processSniData(SourceAndDestinationAddress address, AnalysisResultImpl result) {
+        Map<String, Map<TransferIntervalMinutes, TransferCount>> sniIntervalCounts =
+                rawDataProcessorUtil.getSniIntervalCounts(sniDataStore.getCopyOfData(address), minIntervalMinutes);
+        sniIntervalCounts.forEach((sni, intervalCounts) ->
+                intervalCounts.forEach((interval, count) -> result.addSniIntervalCount(sni, interval, count)));
+        return !sniIntervalCounts.isEmpty();
     }
 
     /**

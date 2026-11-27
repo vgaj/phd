@@ -50,6 +50,14 @@ public class AnalysisScore {
             score += 2;
         }
 
+        if (resultCategorisation.areAllIntervalsTheSameForAnySni_c31()) {
+            score += 5;
+        } else if (resultCategorisation.areMostIntervalsTheSameForAnySni_c32()) {
+            score += 4;
+        } else if (resultCategorisation.areSomeIntervalsTheSameForAnySni_c33()) {
+            score += 2;
+        }
+
         if (resultCategorisation.isRuntimeLongEnoughToDecideIfResultIsCurrent() && !resultCategorisation.isResultCurrent()) {
             score = score / 2;
         }

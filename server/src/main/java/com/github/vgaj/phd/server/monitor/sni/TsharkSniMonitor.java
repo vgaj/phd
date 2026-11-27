@@ -25,10 +25,13 @@ SOFTWARE.
 
 package com.github.vgaj.phd.server.monitor.sni;
 
+import com.github.vgaj.phd.common.util.EpochMinuteUtil;
+import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddressFactory;
 import com.github.vgaj.phd.server.lookup.DestinationSniLookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
+import com.github.vgaj.phd.server.store.SniDataStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -58,6 +61,9 @@ public class TsharkSniMonitor implements Runnable {
 
     @Autowired
     private DestinationSniLookup destinationSniLookup;
+
+    @Autowired
+    private SniDataStore sniDataStore;
 
     @Autowired
     private SourceAndDestinationAddressFactory addressFactory;
@@ -244,9 +250,12 @@ public class TsharkSniMonitor implements Runnable {
 
     void processLine(String line) {
         SniObservation.parse(line).ifPresentOrElse(
-                observation -> destinationSniLookup.addData(
-                        addressFactory.createForSourceAndDestinationAddress(observation.source(), observation.destination()),
-                        observation.sni()),
+                observation -> {
+                    SourceAndDestinationAddress address =
+                            addressFactory.createForSourceAndDestinationAddress(observation.source(), observation.destination());
+                    destinationSniLookup.addData(address, observation.sni());
+                    sniDataStore.addData(address, observation.sni(), EpochMinuteUtil.now());
+                },
                 // The output is from the network so strip anything non-printable before logging
                 () -> messages.addDebug("Ignoring unexpected tshark output: " + line.replaceAll("[^\\x20-\\x7E]", "?")));
     }

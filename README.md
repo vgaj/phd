@@ -89,6 +89,8 @@ Source 10.42.0.12
 ## Method
 The application works by looking at the data sent to each IP address in one minute blocks.
 It then looks for patterns in the interval or size of data sent.
+It also captures the TLS Server Name Indication (SNI) using tshark, and looks for patterns in the interval
+between connections to each IP address with the same SNI (to the minute).
 
 The data is captured by a BPF program in the kernel and analysed by a Java program in userspace.
 In workstation mode it captures outgoing traffic and in hotspot mode it captures incoming traffic on the specified NIC.

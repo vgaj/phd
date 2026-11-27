@@ -37,6 +37,7 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 @NoArgsConstructor
@@ -69,6 +70,13 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
 
     @Getter
     private String sourceAddressExtraDetails = null;
+
+    /**
+     * Whether the lookup of the details for display has been queued.
+     * This is not saved, it is only to prevent queuing the lookup more than once.
+     */
+    @JsonIgnore
+    private final transient AtomicBoolean detailsLookupQueued = new AtomicBoolean(false);
 
     public SourceAndDestinationAddress(byte srcOctet1, byte srcOctet2, byte srcOctet3, byte srcOctet4, byte dstOctet1, byte dstOctet2, byte dstOctet3, byte dstOctet4) {
         srcOctets[0] = srcOctet1;
@@ -150,6 +158,22 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
     @JsonIgnore
     public String getDesinationHostString() {
         return (destinationHostname != null) ? destinationHostname : getDesinationAddressString();
+    }
+
+    /**
+     * Records that the lookup of the details for display has been queued
+     *
+     * @return true if it had not already been queued
+     */
+    public boolean markDetailsLookupQueued() {
+        return detailsLookupQueued.compareAndSet(false, true);
+    }
+
+    /**
+     * Allows the lookup of details to be queued again, e.g. if it could not be queued
+     */
+    public void clearDetailsLookupQueued() {
+        detailsLookupQueued.set(false);
     }
 
     /**
