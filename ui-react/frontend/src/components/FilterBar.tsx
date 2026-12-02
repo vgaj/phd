@@ -83,7 +83,7 @@ export default function FilterBar({ filters, setFilters, sourceOptions, destinat
               onChange={e => setFilters(prev => ({ ...prev, minScore: e.target.value as number }))}
             >
               <MenuItem value={0}>Any</MenuItem>
-              {[9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => (
+              {[90, 80, 70, 60, 50, 40, 30, 20, 10].map(n => (
                 <MenuItem key={n} value={n}>{n}</MenuItem>
               ))}
             </Select>

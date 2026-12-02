@@ -27,40 +27,60 @@ package com.github.vgaj.phd.server.score;
 import lombok.Getter;
 
 /**
- * Calculate a store of interest for an Analysis Result
+ * Calculate a score of interest (0 to 100) for an Analysis Result.
+ * Each contributing factor (intervals, sizes, SNI intervals) contributes an even share
+ * of the total, scaled by how strongly the pattern is present.
  */
 public class AnalysisScore {
+    public static final int MAX_SCORE = 100;
+
+    private static final int FACTOR_COUNT = 3;
+    private static final double MAX_PER_FACTOR = (double) MAX_SCORE / FACTOR_COUNT;
+
+    /**
+     * Proportion of a factor's share awarded for each level of the pattern
+     */
+    private static final double ALL_WEIGHT = 1.0;
+    private static final double MOST_WEIGHT = 0.8;
+    private static final double SOME_WEIGHT = 0.4;
+
     @Getter
     private int score = 0;
 
     public AnalysisScore(ResultCategorisation resultCategorisation) {
-        if (resultCategorisation.areAllIntervalsTheSame_c11()) {
-            score += 5;
-        } else if (resultCategorisation.areMostIntervalsTheSame_c12()) {
-            score += 4;
-        } else if (resultCategorisation.areSomeIntervalsTheSame_c13()) {
-            score += 2;
-        }
+        double total = 0;
 
-        if (resultCategorisation.areAllTransfersTheSameSize_c21()) {
-            score += 5;
-        } else if (resultCategorisation.areMostTransfersTheSameSize_c22()) {
-            score += 4;
-        } else if (resultCategorisation.areSomeTransfersTheSameSize_c23()) {
-            score += 2;
-        }
+        total += factorScore(
+                resultCategorisation.areAllIntervalsTheSame_c11(),
+                resultCategorisation.areMostIntervalsTheSame_c12(),
+                resultCategorisation.areSomeIntervalsTheSame_c13());
 
-        if (resultCategorisation.areAllIntervalsTheSameForAnySni_c31()) {
-            score += 5;
-        } else if (resultCategorisation.areMostIntervalsTheSameForAnySni_c32()) {
-            score += 4;
-        } else if (resultCategorisation.areSomeIntervalsTheSameForAnySni_c33()) {
-            score += 2;
-        }
+        total += factorScore(
+                resultCategorisation.areAllTransfersTheSameSize_c21(),
+                resultCategorisation.areMostTransfersTheSameSize_c22(),
+                resultCategorisation.areSomeTransfersTheSameSize_c23());
+
+        total += factorScore(
+                resultCategorisation.areAllIntervalsTheSameForAnySni_c31(),
+                resultCategorisation.areMostIntervalsTheSameForAnySni_c32(),
+                resultCategorisation.areSomeIntervalsTheSameForAnySni_c33());
 
         if (resultCategorisation.isRuntimeLongEnoughToDecideIfResultIsCurrent() && !resultCategorisation.isResultCurrent()) {
-            score = score / 2;
+            total = total / 2;
         }
+
+        score = (int) Math.min(MAX_SCORE, Math.round(total));
+    }
+
+    private static double factorScore(boolean all, boolean most, boolean some) {
+        if (all) {
+            return MAX_PER_FACTOR * ALL_WEIGHT;
+        } else if (most) {
+            return MAX_PER_FACTOR * MOST_WEIGHT;
+        } else if (some) {
+            return MAX_PER_FACTOR * SOME_WEIGHT;
+        }
+        return 0;
     }
 
     public String toString() {

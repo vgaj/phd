@@ -282,7 +282,7 @@ public class SniIntervalTests {
         ResultCategorisationImpl categorisation = new ResultCategorisationImpl(result);
 
         assertTrue(categorisation.isResultCurrent());
-        assertEquals(5, new AnalysisScore(categorisation).getScore());
+        assertEquals(33, new AnalysisScore(categorisation).getScore());
     }
 
     @Test
