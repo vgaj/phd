@@ -58,7 +58,9 @@ public class ResultsDisplayOrderTests {
             }
             Collections.shuffle(addresses, random);
 
-            assertDoesNotThrow(() -> addresses.sort(ResultsQueryProcessor.DISPLAY_ORDER));
+            List<SourceAndDestinationAddress> sorted = assertDoesNotThrow(() -> ResultsQueryProcessor.sortForDisplay(addresses));
+            addresses.clear();
+            addresses.addAll(sorted);
 
             // Those with a hostname are first and in order, then those without
             int firstWithoutHostname = (int) addresses.stream().filter(a -> a.getReverseDestinationHostname() != null).count();
@@ -67,6 +69,46 @@ public class ResultsDisplayOrderTests {
                 if (i > 0 && i < firstWithoutHostname) {
                     assertTrue(addresses.get(i - 1).getReverseDestinationHostname().compareTo(addresses.get(i).getReverseDestinationHostname()) <= 0);
                 }
+            }
+        }
+    }
+
+    /**
+     * Simulates the hostname being set by a background lookup thread part way through sorting
+     */
+    private static class HostnameSetDuringSort extends SourceAndDestinationAddress {
+        private int calls = 0;
+
+        HostnameSetDuringSort(int i) {
+            super((byte) 10, (byte) 1, (byte) (i / 256), (byte) (i % 256));
+        }
+
+        @Override
+        public String getReverseDestinationHostname() {
+            // Not looked up when first read, then looked up (and sorting before every other hostname)
+            return (calls++ == 0) ? null : "a.late.lookup";
+        }
+    }
+
+    @Test
+    void hostnameSetDuringSortDoesNotBreakOrdering() {
+        Random random = new Random(7);
+        for (int run = 0; run < 50; run++) {
+            List<SourceAndDestinationAddress> addresses = new ArrayList<>();
+            for (int i = 0; i < 500; i++) {
+                addresses.add(random.nextInt(3) == 0
+                        ? new HostnameSetDuringSort(i)
+                        : makeAddress(i, "com.example.host" + random.nextInt(1000)));
+            }
+            Collections.shuffle(addresses, random);
+
+            List<SourceAndDestinationAddress> sorted = assertDoesNotThrow(() -> ResultsQueryProcessor.sortForDisplay(addresses));
+
+            // Ordered by the hostname at the start of the sort, so those that were not looked up yet are last
+            assertEquals(addresses.size(), sorted.size());
+            long withHostname = addresses.stream().filter(a -> !(a instanceof HostnameSetDuringSort)).count();
+            for (int i = 0; i < sorted.size(); i++) {
+                assertEquals(i >= withHostname, sorted.get(i) instanceof HostnameSetDuringSort);
             }
         }
     }

@@ -45,6 +45,7 @@ import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /**
  * This class is responsible for generating the model of the analysis results 
@@ -68,14 +69,32 @@ public class ResultsQueryProcessor {
     private Integer maxDataToShowForHost;
 
     /**
+     * An address with the hostname that it had when the sort started
+     */
+    private record DisplaySortKey(String reverseHostname, SourceAndDestinationAddress address) {
+    }
+
+    /**
      * Order by the reversed destination hostname, with addresses that have not been looked up yet last.
      * This must be a consistent ordering (e.g. not treat an address without a hostname as equal to
      * everything) otherwise sorting can fail with "Comparison method violates its general contract".
      */
-    public static final Comparator<SourceAndDestinationAddress> DISPLAY_ORDER =
-            Comparator.comparing(SourceAndDestinationAddress::getReverseDestinationHostname,
-                            Comparator.nullsLast(Comparator.<String>naturalOrder()))
-                    .thenComparing(Comparator.naturalOrder()); // defaulting to SourceAndDestinationAddress.compareTo
+    private static final Comparator<DisplaySortKey> DISPLAY_ORDER =
+            Comparator.comparing(DisplaySortKey::reverseHostname, Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                    .thenComparing(DisplaySortKey::address); // defaulting to SourceAndDestinationAddress.compareTo
+
+    /**
+     * Sort the addresses in display order.
+     * The hostnames are set by background lookup threads so they can change during the sort. Each hostname is
+     * therefore read once before sorting, otherwise a change part way through could make the ordering inconsistent.
+     */
+    public static List<SourceAndDestinationAddress> sortForDisplay(List<SourceAndDestinationAddress> addresses) {
+        return addresses.stream()
+                .map(address -> new DisplaySortKey(address.getReverseDestinationHostname(), address))
+                .sorted(DISPLAY_ORDER)
+                .map(DisplaySortKey::address)
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
 
     /**
      * Generate the content for the main page
@@ -84,9 +103,7 @@ public class ResultsQueryProcessor {
         ArrayList<DisplayResult> results = new ArrayList<>();
 
         // The addresses
-        List<SourceAndDestinationAddress> addresses = analyserCache.getAddresses();
-
-        addresses.sort(DISPLAY_ORDER);
+        List<SourceAndDestinationAddress> addresses = sortForDisplay(analyserCache.getAddresses());
 
         addresses.forEach(address ->
         {
