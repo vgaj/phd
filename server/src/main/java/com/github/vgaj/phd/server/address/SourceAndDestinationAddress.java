@@ -25,22 +25,20 @@ SOFTWARE.
 package com.github.vgaj.phd.server.address;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.github.vgaj.phd.common.util.HotSpotModeChecker;
-import com.github.vgaj.phd.server.lookup.SourceIpToDnsNameLookup;
-import com.github.vgaj.phd.server.lookup.SourceIpToMacAddressLookup;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 @NoArgsConstructor
+// destinationLookupAttempted was saved by earlier versions
+@JsonIgnoreProperties({"destinationLookupAttempted"})
 public class SourceAndDestinationAddress implements Comparable<SourceAndDestinationAddress> {
 
     /**
@@ -54,12 +52,14 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
      */
     private final byte[] dstOctets = new byte[4];
 
-    private String destinationHostname = null;
-
-    private boolean destinationLookupAttempted = false;
+    /**
+     * The details below are for display purposes. They are looked up in the background by HostDetailsLookup
+     * and applied to the address when it is displayed or saved.
+     */
+    private volatile String destinationHostname = null;
 
     @Getter
-    private String reverseDestinationHostname = null;
+    private volatile String reverseDestinationHostname = null;
 
     /**
      * The last known TLS Server Name Indication sent to the destination (null if unknown)
@@ -69,14 +69,8 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
     private volatile String destinationSni = null;
 
     @Getter
-    private String sourceAddressExtraDetails = null;
-
-    /**
-     * Whether the lookup of the details for display has been queued.
-     * This is not saved, it is only to prevent queuing the lookup more than once.
-     */
-    @JsonIgnore
-    private final transient AtomicBoolean detailsLookupQueued = new AtomicBoolean(false);
+    @Setter
+    private volatile String sourceAddressExtraDetails = null;
 
     public SourceAndDestinationAddress(byte srcOctet1, byte srcOctet2, byte srcOctet3, byte srcOctet4, byte dstOctet1, byte dstOctet2, byte dstOctet3, byte dstOctet4) {
         srcOctets[0] = srcOctet1;
@@ -161,45 +155,33 @@ public class SourceAndDestinationAddress implements Comparable<SourceAndDestinat
     }
 
     /**
-     * Records that the lookup of the details for display has been queued
-     *
-     * @return true if it had not already been queued
+     * Sets the destination hostname along with the reversed hostname used for ordering
      */
-    public boolean markDetailsLookupQueued() {
-        return detailsLookupQueued.compareAndSet(false, true);
-    }
-
-    /**
-     * Allows the lookup of details to be queued again, e.g. if it could not be queued
-     */
-    public void clearDetailsLookupQueued() {
-        detailsLookupQueued.set(false);
-    }
-
-    /**
-     * If the IP address has not previously been looked up then it is looked up.
-     */
-    public void lookupDestinationHost() throws UnknownHostException {
-        if (!destinationLookupAttempted) {
-            destinationLookupAttempted = true;
-            InetAddress addr = InetAddress.getByAddress(dstOctets);
-            destinationHostname = addr.getHostName();
-            if (destinationHostname != null) {
-                List<String> parts = Arrays.asList(destinationHostname.split("\\."));
-                Collections.reverse(parts);
-                reverseDestinationHostname = String.join(".", parts);
-            }
+    public void setDestinationHostname(String hostname) {
+        String reverse = null;
+        if (hostname != null) {
+            List<String> parts = Arrays.asList(hostname.split("\\."));
+            Collections.reverse(parts);
+            reverse = String.join(".", parts);
         }
+        reverseDestinationHostname = reverse;
+        destinationHostname = hostname;
     }
 
     /**
-     * Use nmap and dnsmasq to populate more details about the source address
+     * Copy the details used for display from another instance of this address, where this instance doesn't
+     * have them. E.g. so that a new instance has the details that were saved with the results until they
+     * are looked up again.
      */
-    public void lookupSourceAddressExtraDetails() {
-        if (!isSourceAddressClear() && HotSpotModeChecker.isHotSpot()) {
-            String detailsFromDns = SourceIpToDnsNameLookup.lookup(getSourceAddressString());
-            String detailsFromNmap = SourceIpToMacAddressLookup.lookup(getSourceAddressString());
-            sourceAddressExtraDetails = detailsFromDns + " - " + detailsFromNmap;
+    public void copyMissingDisplayDetailsFrom(SourceAndDestinationAddress other) {
+        if (destinationHostname == null && other.destinationHostname != null) {
+            setDestinationHostname(other.destinationHostname);
+        }
+        if (destinationSni == null) {
+            destinationSni = other.destinationSni;
+        }
+        if (sourceAddressExtraDetails == null) {
+            sourceAddressExtraDetails = other.sourceAddressExtraDetails;
         }
     }
 

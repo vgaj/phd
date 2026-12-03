@@ -44,7 +44,21 @@ public class AnalysisCache {
     private final ConcurrentMap<SourceAndDestinationAddress, AnalysisResult> currentResults = new ConcurrentHashMap<>();
     private final ConcurrentMap<SourceAndDestinationAddress, AnalysisResult> previousResults = new ConcurrentHashMap<>();
 
+    /**
+     * The instances of the addresses that the previous results were loaded with, which have the display details
+     * (e.g. hostname) that were saved
+     */
+    private final ConcurrentMap<SourceAndDestinationAddress, SourceAndDestinationAddress> previousAddresses = new ConcurrentHashMap<>();
+
     public void putCurrentResult(SourceAndDestinationAddress address, AnalysisResult result) {
+        if (!currentResults.containsKey(address)) {
+            // This instance will be the one that is displayed and saved, so until its details have been looked up
+            // it uses those that were saved, otherwise they would not be displayed and would be lost on the next save
+            SourceAndDestinationAddress previousAddress = previousAddresses.get(address);
+            if (previousAddress != null && previousAddress != address) {
+                address.copyMissingDisplayDetailsFrom(previousAddress);
+            }
+        }
         if (currentResults.put(address, result) != null) {
             messages.addDebug("Updating analysis result for " + address.getSourceAndDestinationAddressString());
         } else {
@@ -60,6 +74,7 @@ public class AnalysisCache {
 
     public void putPreviousResult(SourceAndDestinationAddress address, AnalysisResult result) {
         previousResults.put(address, result);
+        previousAddresses.put(address, address);
     }
 
     public Optional<AnalysisResult> getResult(SourceAndDestinationAddress address) {

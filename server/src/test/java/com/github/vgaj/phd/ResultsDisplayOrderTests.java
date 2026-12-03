@@ -26,7 +26,6 @@ package com.github.vgaj.phd;
 
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.query.ResultsQueryProcessor;
-import com.github.vgaj.phd.server.result.ResultsSaveXmlMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -111,27 +110,5 @@ public class ResultsDisplayOrderTests {
                 assertEquals(i >= withHostname, sorted.get(i) instanceof HostnameSetDuringSort);
             }
         }
-    }
-
-    @Test
-    void detailsLookupIsOnlyQueuedOnce() {
-        SourceAndDestinationAddress address = makeAddress(1, null);
-        assertTrue(address.markDetailsLookupQueued());
-        assertFalse(address.markDetailsLookupQueued());
-        address.clearDetailsLookupQueued();
-        assertTrue(address.markDetailsLookupQueued());
-    }
-
-    @Test
-    void detailsLookupQueuedIsNotSaved() {
-        SourceAndDestinationAddress address = makeAddress(1, "com.example");
-        address.markDetailsLookupQueued();
-
-        String xml = ResultsSaveXmlMapper.getXmlMapper().writeValueAsString(address);
-        SourceAndDestinationAddress fromXml = ResultsSaveXmlMapper.getXmlMapper().readValue(xml, SourceAndDestinationAddress.class);
-
-        assertFalse(xml.contains("detailsLookupQueued"));
-        assertEquals(address, fromXml);
-        assertTrue(fromXml.markDetailsLookupQueued());
     }
 }

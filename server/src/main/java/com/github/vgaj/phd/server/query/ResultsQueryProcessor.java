@@ -32,6 +32,7 @@ import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.analysis.AnalysisCache;
 import com.github.vgaj.phd.server.data.DataForAddress;
 import com.github.vgaj.phd.server.lookup.DestinationSniLookup;
+import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 import com.github.vgaj.phd.server.result.AnalysisResult;
@@ -65,6 +66,9 @@ public class ResultsQueryProcessor {
     @Autowired
     private DestinationSniLookup destinationSniLookup;
 
+    @Autowired
+    private HostDetailsLookup hostDetailsLookup;
+
     @Value("${phd.display.maximum.data.for.host}")
     private Integer maxDataToShowForHost;
 
@@ -85,8 +89,9 @@ public class ResultsQueryProcessor {
 
     /**
      * Sort the addresses in display order.
-     * The hostnames are set by background lookup threads so they can change during the sort. Each hostname is
-     * therefore read once before sorting, otherwise a change part way through could make the ordering inconsistent.
+     * The hostnames can be updated by other threads (e.g. another query or a save) so they can change during the
+     * sort. Each hostname is therefore read once before sorting, otherwise a change part way through could make
+     * the ordering inconsistent.
      */
     public static List<SourceAndDestinationAddress> sortForDisplay(List<SourceAndDestinationAddress> addresses) {
         return addresses.stream()
@@ -102,8 +107,10 @@ public class ResultsQueryProcessor {
     public DisplayContent getDisplayContent() {
         ArrayList<DisplayResult> results = new ArrayList<>();
 
-        // The addresses
-        List<SourceAndDestinationAddress> addresses = sortForDisplay(analyserCache.getAddresses());
+        // The addresses, with any newly looked up hostnames applied before sorting by them
+        List<SourceAndDestinationAddress> addresses = analyserCache.getAddresses();
+        addresses.forEach(hostDetailsLookup::updateAddress);
+        addresses = sortForDisplay(addresses);
 
         addresses.forEach(address ->
         {

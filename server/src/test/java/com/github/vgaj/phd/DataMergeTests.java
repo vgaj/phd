@@ -42,8 +42,6 @@ public class DataMergeTests {
         SourceAndDestinationAddress address2 = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
         String executable1 = "firefox";
         String executable2 = "java";
-        address1.lookupDestinationHost();
-        address2.lookupDestinationHost();
         AnalysisResultImpl result1 = ResultXmlSerialisationTest.makeAnalysisResult(1, 11, 2, 22, 5, 55, 6, 666, 888, executable1);
         AnalysisResultImpl result2 = ResultXmlSerialisationTest.makeAnalysisResult(1, 10, 3, 10, 5, 11, 7, 777, 999, executable2);
 
@@ -90,6 +88,48 @@ public class DataMergeTests {
         assert mergeAddresses.contains(new SourceAndDestinationAddress((byte) 9, (byte) 9, (byte) 9, (byte) 9));
         assert mergeAddresses.contains(new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8));
         assert mergeAddresses.contains(new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 4, (byte) 4));
+    }
+
+    @Test
+    void currentResultKeepsSavedDisplayDetails() {
+        // Arrange
+        AnalysisCache cache = new AnalysisCache();
+        SourceAndDestinationAddress saved = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
+        saved.setDestinationHostname("dns.google");
+        saved.setDestinationSni("dns.google");
+        saved.setSourceAddressExtraDetails("saved extra");
+        cache.putPreviousResult(saved, new AnalysisResultImpl());
+
+        // Act
+        // A new instance of the same address, e.g. from the traffic data, that has not been looked up yet
+        cache.putCurrentResult(new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8), new AnalysisResultImpl());
+
+        // Assert
+        List<SourceAndDestinationAddress> addresses = cache.getAddresses();
+        assert addresses.size() == 1;
+        SourceAndDestinationAddress current = addresses.get(0);
+        assert current != saved;
+        assert current.getDesinationHostString().equals("dns.google");
+        assert current.getReverseDestinationHostname().equals("google.dns");
+        assert current.getDestinationSni().equals("dns.google");
+        assert current.getSourceAddressExtraDetails().equals("saved extra");
+    }
+
+    @Test
+    void currentResultDetailsAreNotReplacedBySavedDetails() {
+        // Arrange
+        AnalysisCache cache = new AnalysisCache();
+        SourceAndDestinationAddress saved = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
+        saved.setDestinationHostname("old.example.com");
+        cache.putPreviousResult(saved, new AnalysisResultImpl());
+        SourceAndDestinationAddress current = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
+        current.setDestinationHostname("new.example.com");
+
+        // Act
+        cache.putCurrentResult(current, new AnalysisResultImpl());
+
+        // Assert
+        assert current.getDesinationHostString().equals("new.example.com");
     }
 
 }

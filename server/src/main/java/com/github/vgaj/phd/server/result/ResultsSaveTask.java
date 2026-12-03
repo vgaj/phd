@@ -26,6 +26,7 @@ package com.github.vgaj.phd.server.result;
 
 import com.github.vgaj.phd.server.analysis.AnalysisCache;
 import com.github.vgaj.phd.server.lookup.DestinationSniLookup;
+import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
 import com.github.vgaj.phd.server.store.TrafficDataStore;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
@@ -54,6 +55,9 @@ public class ResultsSaveTask {
 
     @Autowired
     private DestinationSniLookup destinationSniLookup;
+
+    @Autowired
+    private HostDetailsLookup hostDetailsLookup;
 
 
     @Value("${phd.results.xml.path}")
@@ -87,6 +91,7 @@ public class ResultsSaveTask {
         ResultsSaveList toXml = new ResultsSaveList();
         analysisCache.getAddresses().forEach(address -> {
             destinationSniLookup.updateAddress(address);
+            hostDetailsLookup.updateAddress(address);
             toXml.getResultsForSaving().add(ResultsSaveItem.of(address, (AnalysisResultImpl) analysisCache.getResult(address).get()));
         });
         try {

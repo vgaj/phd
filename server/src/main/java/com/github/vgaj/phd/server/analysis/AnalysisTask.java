@@ -25,6 +25,7 @@ SOFTWARE.
 package com.github.vgaj.phd.server.analysis;
 
 import com.github.vgaj.phd.common.util.EpochMinuteUtil;
+import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 import com.github.vgaj.phd.server.result.AnalysisResult;
@@ -50,6 +51,8 @@ public class AnalysisTask {
     private SniDataStore sniDataStore;
     @Autowired
     private RawDataProcessorInterface analyser;
+    @Autowired
+    private HostDetailsLookup hostDetailsLookup;
 
     // 40th second of every minute
     @Scheduled(cron = "40 * * * * *")
@@ -59,17 +62,15 @@ public class AnalysisTask {
         // Only process new data
         long epochMinuteReference = EpochMinuteUtil.now() - 1;
 
-        // Addresses from the traffic data store are added first as those are the instances
-        // that have had the hostname and other display details looked up
         Set<SourceAndDestinationAddress> addresses = new LinkedHashSet<>(trafficDataStore.getAddressesWithDataSince(epochMinuteReference));
         addresses.addAll(sniDataStore.getAddressesWithDataSince(epochMinuteReference));
 
         addresses.forEach(address -> {
             Optional<AnalysisResult> result = analyser.processRawData(address);
             if (result.isPresent()) {
-                // Addresses from the SNI data store will not have had the display details looked up.
-                // This does nothing if the lookup has already been queued for this instance.
-                trafficDataStore.queueHostDetailsLookup(address);
+                // The display details are only needed for addresses that have a result.
+                // This does nothing if the lookup has already been queued for the address.
+                hostDetailsLookup.queueLookup(address);
                 analysisCache.putCurrentResult(address, result.get());
             } else {
                 analysisCache.removeCurrentResult(address);

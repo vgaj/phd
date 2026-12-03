@@ -20,4 +20,7 @@ flowchart TD
     SNI --> RST
     SNI --> RQP((ResultsQueryProcessor))
     ACA --> RQP
+    ANA --> HDL[HostDetailsLookup]
+    HDL --> RST
+    HDL --> RQP
     RQP --> DSP[CLI / UI Results]

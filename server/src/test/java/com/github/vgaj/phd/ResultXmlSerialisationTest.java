@@ -30,7 +30,6 @@ import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
-import java.net.UnknownHostException;
 
 public class ResultXmlSerialisationTest {
 
@@ -97,10 +96,10 @@ public class ResultXmlSerialisationTest {
     }
 
     @Test
-    void roundTripRemoteAddress() throws UnknownHostException, NoSuchFieldException, IllegalAccessException {
+    void roundTripRemoteAddress() throws NoSuchFieldException, IllegalAccessException {
         // Arrange
         SourceAndDestinationAddress address = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8, (byte) 8, (byte) 8, (byte) 4, (byte) 4);
-        address.lookupDestinationHost();
+        address.setDestinationHostname("dns.google");
 
         // Act
         String xml = ResultsSaveXmlMapper.getXmlMapper().writeValueAsString(address);
@@ -128,18 +127,31 @@ public class ResultXmlSerialisationTest {
         String hostname = (String) hostnameField.get(fromXml);
         assert hostname.equals("dns.google");
 
-        Field lookupAttemptedField = SourceAndDestinationAddress.class.getDeclaredField("destinationLookupAttempted");
-        lookupAttemptedField.setAccessible(true);
-        assert (boolean) lookupAttemptedField.get(fromXml);
-
         assert fromXml.getReverseDestinationHostname().equals("google.dns");
     }
 
     @Test
-    void roundTripResultsSaveList() throws UnknownHostException {
+    void addressSavedByEarlierVersionCanBeLoaded() {
+        // Earlier versions also saved whether the hostname lookup had been attempted
+        String xml = "<SourceAndDestinationAddress>"
+                + "<srcOctets>AAAAAA==</srcOctets><dstOctets>CAgICA==</dstOctets>"
+                + "<destinationHostname>dns.google</destinationHostname>"
+                + "<destinationLookupAttempted>true</destinationLookupAttempted>"
+                + "<reverseDestinationHostname>google.dns</reverseDestinationHostname>"
+                + "</SourceAndDestinationAddress>";
+
+        SourceAndDestinationAddress fromXml = ResultsSaveXmlMapper.getXmlMapper().readValue(xml, SourceAndDestinationAddress.class);
+
+        assert fromXml.equals(new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8));
+        assert fromXml.getDesinationHostString().equals("dns.google");
+        assert fromXml.getReverseDestinationHostname().equals("google.dns");
+    }
+
+    @Test
+    void roundTripResultsSaveList() {
         // Arrange
         SourceAndDestinationAddress address = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
-        address.lookupDestinationHost();
+        address.setDestinationHostname("dns.google");
         int interval1 = 1;
         int intervalCount1 = 2;
         int interval2 = 3;
