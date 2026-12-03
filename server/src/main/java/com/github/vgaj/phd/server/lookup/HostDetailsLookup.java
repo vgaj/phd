@@ -80,19 +80,27 @@ public class HostDetailsLookup {
 
     private final Function<SourceAndDestinationAddress, HostDetails> resolver;
 
+    private final SourceIpToDnsNameLookup sourceIpToDnsNameLookup;
+
+    private final SourceIpToMacAddressLookup sourceIpToMacAddressLookup;
+
     private final LongSupplier clock;
 
     @Autowired
-    public HostDetailsLookup(@Value("${phd.host.details.ttl.minutes:60}") long ttlMinutes) {
-        this(new ThreadPoolExecutor(
-                        10,
-                        10,
-                        0L, TimeUnit.MILLISECONDS,
-                        new ArrayBlockingQueue<>(1000),
-                        new ThreadPoolExecutor.AbortPolicy()),
-                HostDetailsLookup::lookup,
-                System::currentTimeMillis,
-                ttlMinutes);
+    public HostDetailsLookup(@Value("${phd.host.details.ttl.minutes:60}") long ttlMinutes,
+                             @NonNull SourceIpToDnsNameLookup sourceIpToDnsNameLookup,
+                             @NonNull SourceIpToMacAddressLookup sourceIpToMacAddressLookup) {
+        this.executor = new ThreadPoolExecutor(
+                10,
+                10,
+                0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1000),
+                new ThreadPoolExecutor.AbortPolicy());
+        this.resolver = this::lookup;
+        this.clock = System::currentTimeMillis;
+        this.ttlMillis = TimeUnit.MINUTES.toMillis(ttlMinutes);
+        this.sourceIpToDnsNameLookup = sourceIpToDnsNameLookup;
+        this.sourceIpToMacAddressLookup = sourceIpToMacAddressLookup;
     }
 
     /**
@@ -109,6 +117,8 @@ public class HostDetailsLookup {
         this.resolver = resolver;
         this.clock = clock;
         this.ttlMillis = TimeUnit.MINUTES.toMillis(ttlMinutes);
+        this.sourceIpToDnsNameLookup = new SourceIpToDnsNameLookup();
+        this.sourceIpToMacAddressLookup = new SourceIpToMacAddressLookup();
     }
 
     private boolean isExpired(long timestampMillis, long nowMillis) {
@@ -192,7 +202,7 @@ public class HostDetailsLookup {
      * The hostname is the IP address if it can't be resolved.
      * The source details use nmap and dnsmasq and are only looked up in hotspot mode.
      */
-    public static HostDetails lookup(SourceAndDestinationAddress address) {
+    public HostDetails lookup(SourceAndDestinationAddress address) {
         String destinationHostname;
         try {
             // An IP address literal is not resolved here, the reverse lookup is done by getHostName
@@ -202,8 +212,8 @@ public class HostDetailsLookup {
         }
         String sourceAddressExtraDetails = null;
         if (!address.isSourceAddressClear() && HotSpotModeChecker.isHotSpot()) {
-            String detailsFromDns = SourceIpToDnsNameLookup.lookup(address.getSourceAddressString());
-            String detailsFromNmap = SourceIpToMacAddressLookup.lookup(address.getSourceAddressString());
+            String detailsFromDns = sourceIpToDnsNameLookup.lookup(address.getSourceAddressString());
+            String detailsFromNmap = sourceIpToMacAddressLookup.lookup(address.getSourceAddressString());
             sourceAddressExtraDetails = detailsFromDns + " - " + detailsFromNmap;
         }
         return new HostDetails(destinationHostname, sourceAddressExtraDetails);

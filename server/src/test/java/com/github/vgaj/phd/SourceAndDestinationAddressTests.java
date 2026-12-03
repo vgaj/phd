@@ -26,12 +26,18 @@ package com.github.vgaj.phd;
 
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
+import com.github.vgaj.phd.server.lookup.SourceIpToDnsNameLookup;
+import com.github.vgaj.phd.server.lookup.SourceIpToMacAddressLookup;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 public class SourceAndDestinationAddressTests {
+    private static HostDetailsLookup makeLookup() {
+        return new HostDetailsLookup(60, new SourceIpToDnsNameLookup(), new SourceIpToMacAddressLookup());
+    }
+
     @Test
     public void addressStringFromBytesTest() {
         SourceAndDestinationAddress address = new SourceAndDestinationAddress((byte) 192, (byte) 168, (byte) 111, (byte) 222);
@@ -49,7 +55,7 @@ public class SourceAndDestinationAddressTests {
     @Test
     public void nonResolvableIpAddressStringTest() throws UnknownHostException {
         SourceAndDestinationAddress address = new SourceAndDestinationAddress((byte) 192, (byte) 168, (byte) 111, (byte) 222);
-        address.setDestinationHostname(HostDetailsLookup.lookup(address).destinationHostname());
+        address.setDestinationHostname(makeLookup().lookup(address).destinationHostname());
         assert address.getDesinationHostString().equals("192.168.111.222");
     }
 
@@ -62,7 +68,7 @@ public class SourceAndDestinationAddressTests {
     @Test
     public void resolvableIpAddressStringAfterLookupTest() throws UnknownHostException {
         SourceAndDestinationAddress address = new SourceAndDestinationAddress((byte) 8, (byte) 8, (byte) 8, (byte) 8);
-        address.setDestinationHostname(HostDetailsLookup.lookup(address).destinationHostname());
+        address.setDestinationHostname(makeLookup().lookup(address).destinationHostname());
         assert !address.getDesinationHostString().equals("8.8.8.8");
     }
 }

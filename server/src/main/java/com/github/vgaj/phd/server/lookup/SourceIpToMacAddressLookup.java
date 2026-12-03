@@ -27,6 +27,8 @@ package com.github.vgaj.phd.server.lookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 
+import org.springframework.stereotype.Component;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -34,14 +36,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * Uses nmap to lookup the MAC address and NIC details
+ * Uses nmap to lookup the MAC address and NIC details.
+ * <p>
+ * Each IP address is only looked up once, as this is called for every source and destination address pair,
+ * so a result (including a failure) is kept for the lifetime of the application.
  */
+@Component
 public class SourceIpToMacAddressLookup {
-    private static final MessageInterface messages = Messages.getLogger(SourceIpToMacAddressLookup.class);
+    private final MessageInterface messages = Messages.getLogger(this.getClass());
 
-    private static final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
 
-    public static String lookup(String ipAddress) {
+    public String lookup(String ipAddress) {
         if (!data.containsKey(ipAddress)) {
             // We only attempt the lookup once and if it fails store this value
             String macAddressString = null;

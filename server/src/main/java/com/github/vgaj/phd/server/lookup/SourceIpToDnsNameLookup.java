@@ -28,6 +28,8 @@ import com.github.vgaj.phd.common.properties.ClientProperties;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 
+import org.springframework.stereotype.Component;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,56 +38,64 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * Uses DHCP from hotspot to map an IP address to a name
+ * Uses DHCP from hotspot to map an IP address to a name.
+ * <p>
+ * Each IP address is only looked up once, as this is called for every source and destination address pair,
+ * so a result (including a failure) is kept for the lifetime of the application.
  */
+@Component
 public class SourceIpToDnsNameLookup {
     private static final String LEASE_FILE_PREFIX = "/var/lib/NetworkManager/dnsmasq-";
     private static final String LEASE_FILE_POSTFIX = ".leases";
-    private static final Path HOTSPOT_NIC_FILE = Path.of(ClientProperties.getHotspotNicPath());
 
-    private static final MessageInterface messages = Messages.getLogger(SourceIpToMacAddressLookup.class);
-    private static final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
+    private final MessageInterface messages = Messages.getLogger(this.getClass());
+    private final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
 
-    private static boolean nameInitialiseAttempted = false;
-    private static String nameOfLeaseFile = null;
+    /**
+     * Null if the hotspot NIC is not known
+     */
+    private final String nameOfLeaseFile;
 
-    private static String getNameOfLeaseFile() {
-        if (!nameInitialiseAttempted) {
-            nameInitialiseAttempted = true;
-            if (Files.exists(HOTSPOT_NIC_FILE)) {
-                try {
-                    String hotspotNic = Files.readString(HOTSPOT_NIC_FILE).strip();
-                    nameOfLeaseFile = LEASE_FILE_PREFIX + hotspotNic + LEASE_FILE_POSTFIX;
-                } catch (IOException e) {
-                    messages.addError("Fail to read hotspot NIC", e);
-                }
-            }
-        }
-        return nameOfLeaseFile;
+    public SourceIpToDnsNameLookup() {
+        this.nameOfLeaseFile = readNameOfLeaseFile();
     }
 
-    public static String lookup(String ipAddress) {
-        if (!data.containsKey(ipAddress)) {
-            // We only attempt the lookup once and if it fails store this value
-            String name = null;
-
-            if (getNameOfLeaseFile() != null) {
-                try (BufferedReader reader = Files.newBufferedReader(Path.of(getNameOfLeaseFile()))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        String[] parts = line.trim().split("\\s+");
-                        if (parts.length >= 4 && parts[2].equals(ipAddress)) {
-                            name = parts[3];
-                        }
-                    }
-                } catch (IOException e) {
-                    messages.addError("Error reading file " + getNameOfLeaseFile() + ": " + e.getMessage());
-                }
-
-                data.put(ipAddress, name);
+    private String readNameOfLeaseFile() {
+        Path hotspotNicFile = Path.of(ClientProperties.getHotspotNicPath());
+        if (Files.exists(hotspotNicFile)) {
+            try {
+                String hotspotNic = Files.readString(hotspotNicFile).strip();
+                return LEASE_FILE_PREFIX + hotspotNic + LEASE_FILE_POSTFIX;
+            } catch (IOException e) {
+                messages.addError("Fail to read hotspot NIC", e);
             }
         }
-        return data.get(ipAddress);
+        return null;
+    }
+
+    public String lookup(String ipAddress) {
+        if (nameOfLeaseFile == null) {
+            return null;
+        }
+        // We only attempt the lookup once and if it fails store this value
+        // (a ConcurrentHashMap does not allow null values so a failure is stored as an empty string)
+        String name = data.computeIfAbsent(ipAddress, this::readName);
+        return name.isEmpty() ? null : name;
+    }
+
+    private String readName(String ipAddress) {
+        String name = "";
+        try (BufferedReader reader = Files.newBufferedReader(Path.of(nameOfLeaseFile))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.trim().split("\\s+");
+                if (parts.length >= 4 && parts[2].equals(ipAddress)) {
+                    name = parts[3];
+                }
+            }
+        } catch (IOException e) {
+            messages.addError("Error reading file " + nameOfLeaseFile + ": " + e.getMessage());
+        }
+        return name;
     }
 }
-
