@@ -45,53 +45,68 @@ import java.util.concurrent.ConcurrentMap;
 public class SourceIpToMacAddressLookup {
     private final MessageInterface messages = Messages.getLogger(this.getClass());
 
+    // ConcurrentHashMap does not allow null values, so a failed lookup is stored as this sentinel
+    private static final String NOT_FOUND = "";
+
     private final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
 
+    /**
+     * @return the MAC address and NIC details, or null if they could not be determined
+     */
     public String lookup(String ipAddress) {
-        if (!data.containsKey(ipAddress)) {
-            // We only attempt the lookup once and if it fails store this value
-            String macAddressString = null;
-
+        String result = data.get(ipAddress);
+        if (result == null) {
+            // We only attempt the lookup once and if it fails store a sentinel value
             try {
-                String[] command = {"/usr/bin/nmap", "-sn", ipAddress};
-                ProcessBuilder processBuilder = new ProcessBuilder(command);
-                Process process = processBuilder.start();
-
-                StringBuilder sb = new StringBuilder();
-
-                BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()));
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    // Example: MAC Address: A1:B2:C3:D4:E5:F6 (Tp-link Technologies)
-                    if (line.startsWith("MAC Address:")) {
-                        int startIndex = line.indexOf(':') + 2;
-                        if (line.length() > startIndex) {
-                            macAddressString = line.substring(startIndex);
-                        }
-                    }
-                    sb.append(line);
-                }
-
-                // Capture errors
-                BufferedReader errorReader = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                while ((line = errorReader.readLine()) != null) {
-                    sb.append(line);
-                }
-
-                // Wait for process to finish
-                int exitCode = process.waitFor();
-                if (macAddressString == null) {
-                    messages.addError("nmap exited with code: " + exitCode);
-                    messages.addError(sb.toString());
-                }
-            } catch (IOException | InterruptedException e) {
+                String macAddressString = runNmap(ipAddress);
+                result = (macAddressString != null) ? macAddressString : NOT_FOUND;
+                data.put(ipAddress, result);
+            } catch (InterruptedException e) {
+                // Restore the interrupt flag. This failure is transient so it is not cached.
+                Thread.currentThread().interrupt();
+                messages.addError("nmap lookup interrupted", e);
+                return null;
+            } catch (IOException e) {
                 messages.addError("nmap failed", e);
+                data.put(ipAddress, NOT_FOUND);
+                return null;
             }
-            data.put(ipAddress, macAddressString);
         }
 
-        return data.get(ipAddress);
+        return NOT_FOUND.equals(result) ? null : result;
     }
 
+    private String runNmap(String ipAddress) throws IOException, InterruptedException {
+        String[] command = {"/usr/bin/nmap", "-sn", ipAddress};
+        ProcessBuilder processBuilder = new ProcessBuilder(command);
+        // Merge stderr into stdout so a single reader drains both and the process cannot block on a full pipe
+        processBuilder.redirectErrorStream(true);
+        Process process = processBuilder.start();
 
+        String macAddressString = null;
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                // Example: MAC Address: A1:B2:C3:D4:E5:F6 (Tp-link Technologies)
+                if (line.startsWith("MAC Address:")) {
+                    int startIndex = line.indexOf(':') + 2;
+                    if (line.length() > startIndex) {
+                        macAddressString = line.substring(startIndex);
+                    }
+                }
+                sb.append(line).append('\n');
+            }
+
+            // Wait for process to finish
+            int exitCode = process.waitFor();
+            if (macAddressString == null) {
+                messages.addError("nmap exited with code: " + exitCode);
+                messages.addError(sb.toString());
+            }
+        } finally {
+            process.destroy();
+        }
+        return macAddressString;
+    }
 }
