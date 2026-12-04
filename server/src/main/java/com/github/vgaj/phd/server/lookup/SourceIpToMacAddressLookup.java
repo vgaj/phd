@@ -27,6 +27,8 @@ package com.github.vgaj.phd.server.lookup;
 import com.github.vgaj.phd.server.messages.MessageInterface;
 import com.github.vgaj.phd.server.messages.Messages;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
@@ -34,12 +36,16 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 /**
  * Uses nmap to lookup the MAC address and NIC details.
  * <p>
- * Each IP address is only looked up once, as this is called for every source and destination address pair,
- * so a result (including a failure) is kept for the lifetime of the application.
+ * This is called for every source and destination address pair, so each IP address is only looked up once
+ * within the time to live and the result (including a failure) is reused. After that it is looked up again,
+ * as in hotspot mode an IP address can be given to a different device.
+ * Expired entries are removed periodically so that addresses that are no longer seen are not kept forever.
  */
 @Component
 public class SourceIpToMacAddressLookup {
@@ -48,19 +54,47 @@ public class SourceIpToMacAddressLookup {
     // ConcurrentHashMap does not allow null values, so a failed lookup is stored as this sentinel
     private static final String NOT_FOUND = "";
 
-    private final ConcurrentMap<String, String> data = new ConcurrentHashMap<>();
+    private record TimestampedResult(String result, long lookedUpAtMillis) {
+    }
+
+    private final ConcurrentMap<String, TimestampedResult> data = new ConcurrentHashMap<>();
+
+    /**
+     * How long a result is used for before it is looked up again
+     */
+    @Value("${phd.host.details.ttl.minutes:60}")
+    private long ttlMinutes;
+
+    /**
+     * How long a failed lookup is used for before it is looked up again, this is shorter so that a failure is retried sooner
+     */
+    @Value("${phd.host.details.failed.ttl.minutes:5}")
+    private long failedTtlMinutes;
+
+    /**
+     * The current time in milliseconds
+     */
+    private LongSupplier clock = System::currentTimeMillis;
+
+    private boolean isExpired(TimestampedResult entry, long nowMillis) {
+        long ttlMillis = TimeUnit.MINUTES.toMillis(NOT_FOUND.equals(entry.result()) ? Math.min(failedTtlMinutes, ttlMinutes) : ttlMinutes);
+        return nowMillis - entry.lookedUpAtMillis() >= ttlMillis;
+    }
 
     /**
      * @return the MAC address and NIC details, or null if they could not be determined
      */
     public String lookup(String ipAddress) {
-        String result = data.get(ipAddress);
-        if (result == null) {
-            // We only attempt the lookup once and if it fails store a sentinel value
+        TimestampedResult entry = data.get(ipAddress);
+        String result;
+        if (entry != null && !isExpired(entry, clock.getAsLong())) {
+            result = entry.result();
+        } else {
+            // We only attempt the lookup once within the time to live and if it fails store a sentinel value
             try {
                 String macAddressString = runNmap(ipAddress);
                 result = (macAddressString != null) ? macAddressString : NOT_FOUND;
-                data.put(ipAddress, result);
+                data.put(ipAddress, new TimestampedResult(result, clock.getAsLong()));
             } catch (InterruptedException e) {
                 // Restore the interrupt flag. This failure is transient so it is not cached.
                 Thread.currentThread().interrupt();
@@ -68,12 +102,23 @@ public class SourceIpToMacAddressLookup {
                 return null;
             } catch (IOException e) {
                 messages.addError("nmap failed", e);
-                data.put(ipAddress, NOT_FOUND);
+                data.put(ipAddress, new TimestampedResult(NOT_FOUND, clock.getAsLong()));
                 return null;
             }
         }
 
         return NOT_FOUND.equals(result) ? null : result;
+    }
+
+    /**
+     * Remove the entries that have passed their time to live
+     */
+    @Scheduled(cron = "0 20 * * * *")
+    public void removeExpired() {
+        long now = clock.getAsLong();
+        int before = data.size();
+        data.values().removeIf(entry -> isExpired(entry, now));
+        messages.addDebug("Removed " + (before - data.size()) + " expired MAC address lookups");
     }
 
     private String runNmap(String ipAddress) throws IOException, InterruptedException {

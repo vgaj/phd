@@ -28,6 +28,7 @@ import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
 import com.github.vgaj.phd.server.lookup.HostDetailsLookup.HostDetails;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,6 +46,8 @@ public class HostDetailsLookupTests {
 
     private static final long TTL_MINUTES = 60;
     private static final long TTL_MILLIS = TimeUnit.MINUTES.toMillis(TTL_MINUTES);
+    private static final long FAILED_TTL_MINUTES = 5;
+    private static final long FAILED_TTL_MILLIS = TimeUnit.MINUTES.toMillis(FAILED_TTL_MINUTES);
 
     /**
      * The addresses that have been resolved, in order
@@ -67,14 +71,16 @@ public class HostDetailsLookupTests {
      * A lookup that doesn't use the network, with a clock that is controlled by the test
      */
     private HostDetailsLookup makeLookup() {
-        return new HostDetailsLookup(
-                task -> executeWith.execute(task),
-                address -> {
-                    resolved.add(address);
-                    return resolveWith.apply(address);
-                },
-                nowMillis::get,
-                TTL_MINUTES);
+        HostDetailsLookup lookup = new HostDetailsLookup();
+        ReflectionTestUtils.setField(lookup, "ttlMinutes", TTL_MINUTES);
+        ReflectionTestUtils.setField(lookup, "failedTtlMinutes", FAILED_TTL_MINUTES);
+        ReflectionTestUtils.setField(lookup, "clock", (LongSupplier) nowMillis::get);
+        ReflectionTestUtils.setField(lookup, "executor", (Executor) task -> executeWith.execute(task));
+        ReflectionTestUtils.setField(lookup, "resolver", (Function<SourceAndDestinationAddress, HostDetails>) address -> {
+            resolved.add(address);
+            return resolveWith.apply(address);
+        });
+        return lookup;
     }
 
     private static SourceAndDestinationAddress makeAddress() {
@@ -164,6 +170,78 @@ public class HostDetailsLookupTests {
     }
 
     @Test
+    void incompleteLookupIsRetriedAfterFailedTtl() {
+        HostDetailsLookup lookup = makeLookup();
+        resolveWith = a -> new HostDetails("host.example.com", "name - null", true, false);
+
+        lookup.queueLookup(makeAddress());
+        // What was found is still available
+        assertEquals("name - null", lookup.getDetailsForAddress(makeAddress()).sourceAddressExtraDetails());
+
+        resolveWith = a -> new HostDetails("host.example.com", "name - mac");
+        nowMillis.addAndGet(FAILED_TTL_MILLIS - 1);
+        lookup.queueLookup(makeAddress());
+        assertEquals(1, resolved.size());
+
+        nowMillis.addAndGet(1);
+        lookup.queueLookup(makeAddress());
+        assertEquals(2, resolved.size());
+        assertEquals("name - mac", lookup.getDetailsForAddress(makeAddress()).sourceAddressExtraDetails());
+
+        // Once complete it is not looked up again until the full time to live has passed
+        nowMillis.addAndGet(TTL_MILLIS - 1);
+        lookup.queueLookup(makeAddress());
+        assertEquals(2, resolved.size());
+    }
+
+    @Test
+    void incompleteDetailsDoNotReplaceExisting() {
+        HostDetailsLookup lookup = makeLookup();
+        resolveWith = a -> new HostDetails("host.example.com", "name - null", true, false);
+        SourceAndDestinationAddress address = makeAddress();
+        address.setSourceAddressExtraDetails("name - mac");
+
+        lookup.queueLookup(address);
+        lookup.updateAddress(address);
+
+        assertEquals("name - mac", address.getSourceAddressExtraDetails());
+        assertEquals("host.example.com", address.getDesinationHostString());
+    }
+
+    @Test
+    void failedHostnameLookupDoesNotStopSourceDetailsReplacingExisting() {
+        HostDetailsLookup lookup = makeLookup();
+        // e.g. the source IP address is now used by a different device, but the hostname lookup failed
+        resolveWith = a -> new HostDetails(null, "other device", false, true);
+        SourceAndDestinationAddress address = makeAddress();
+        address.setDestinationHostname("saved.example.com");
+        address.setSourceAddressExtraDetails("previous device");
+
+        lookup.queueLookup(address);
+        lookup.updateAddress(address);
+
+        assertEquals("other device", address.getSourceAddressExtraDetails());
+        assertEquals("saved.example.com", address.getDesinationHostString());
+
+        // It is still retried as the hostname lookup failed
+        nowMillis.addAndGet(FAILED_TTL_MILLIS);
+        lookup.queueLookup(address);
+        assertEquals(2, resolved.size());
+    }
+
+    @Test
+    void incompleteDetailsAreUsedWhenThereAreNoExisting() {
+        HostDetailsLookup lookup = makeLookup();
+        resolveWith = a -> new HostDetails("host.example.com", "name - null", true, false);
+        SourceAndDestinationAddress address = makeAddress();
+
+        lookup.queueLookup(address);
+        lookup.updateAddress(address);
+
+        assertEquals("name - null", address.getSourceAddressExtraDetails());
+    }
+
+    @Test
     void lookupIsRepeatedAfterTtl() {
         HostDetailsLookup lookup = makeLookup();
 
@@ -208,10 +286,11 @@ public class HostDetailsLookupTests {
         assertNull(lookup.getDetailsForAddress(makeAddress()));
 
         fail.set(false);
+        nowMillis.addAndGet(FAILED_TTL_MILLIS - 1);
         lookup.queueLookup(makeAddress());
         assertEquals(1, resolved.size());
 
-        nowMillis.addAndGet(TTL_MILLIS);
+        nowMillis.addAndGet(1);
         lookup.queueLookup(makeAddress());
         assertEquals(2, resolved.size());
         assertNotNull(lookup.getDetailsForAddress(makeAddress()));

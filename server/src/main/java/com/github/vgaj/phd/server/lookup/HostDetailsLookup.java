@@ -55,7 +55,23 @@ import java.util.function.LongSupplier;
 @Component
 public class HostDetailsLookup {
 
-    public record HostDetails(String destinationHostname, String sourceAddressExtraDetails) {
+    /**
+     * @param hostnameComplete      false if the lookup of the destination hostname failed
+     * @param sourceDetailsComplete false if any part of the lookup of the source details failed
+     */
+    public record HostDetails(String destinationHostname, String sourceAddressExtraDetails,
+                              boolean hostnameComplete, boolean sourceDetailsComplete) {
+        public HostDetails(String destinationHostname, String sourceAddressExtraDetails) {
+            this(destinationHostname, sourceAddressExtraDetails, true, true);
+        }
+
+        /**
+         * @return false if any part of the lookup failed, in which case it is retried
+         * once the failed time to live has passed
+         */
+        public boolean complete() {
+            return hostnameComplete && sourceDetailsComplete;
+        }
     }
 
     private record TimestampedDetails(HostDetails details, long lookedUpAtMillis) {
@@ -66,63 +82,59 @@ public class HostDetailsLookup {
     /**
      * How long details are used for before they are looked up again
      */
-    private final long ttlMillis;
+    @Value("${phd.host.details.ttl.minutes:60}")
+    private long ttlMinutes;
+
+    /**
+     * How long to wait before retrying a failed lookup, this is shorter than the time to live
+     */
+    @Value("${phd.host.details.failed.ttl.minutes:5}")
+    private long failedTtlMinutes;
 
     private final ConcurrentMap<SourceAndDestinationAddress, TimestampedDetails> data = new ConcurrentHashMap<>();
 
     /**
-     * When the lookup for each address was last queued. A lookup is not queued again until the time to live has
-     * passed, this includes when a lookup fails so that it is retried later.
+     * When a lookup can next be queued for each address. A lookup is not queued again until the time to live has
+     * passed, or the shorter failed time to live if the lookup fails.
      */
-    private final ConcurrentMap<SourceAndDestinationAddress, Long> queuedAtMillis = new ConcurrentHashMap<>();
-
-    private final Executor executor;
-
-    private final Function<SourceAndDestinationAddress, HostDetails> resolver;
-
-    private final SourceIpToDnsNameLookup sourceIpToDnsNameLookup;
-
-    private final SourceIpToMacAddressLookup sourceIpToMacAddressLookup;
-
-    private final LongSupplier clock;
+    private final ConcurrentMap<SourceAndDestinationAddress, Long> queueAgainAtMillis = new ConcurrentHashMap<>();
 
     @Autowired
-    public HostDetailsLookup(@Value("${phd.host.details.ttl.minutes:60}") long ttlMinutes,
-                             @NonNull SourceIpToDnsNameLookup sourceIpToDnsNameLookup,
-                             @NonNull SourceIpToMacAddressLookup sourceIpToMacAddressLookup) {
-        this.executor = new ThreadPoolExecutor(
-                10,
-                10,
-                0L, TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(1000),
-                new ThreadPoolExecutor.AbortPolicy());
-        this.resolver = this::lookup;
-        this.clock = System::currentTimeMillis;
-        this.ttlMillis = TimeUnit.MINUTES.toMillis(ttlMinutes);
-        this.sourceIpToDnsNameLookup = sourceIpToDnsNameLookup;
-        this.sourceIpToMacAddressLookup = sourceIpToMacAddressLookup;
-    }
+    private SourceIpToDnsNameLookup sourceIpToDnsNameLookup;
+
+    @Autowired
+    private SourceIpToMacAddressLookup sourceIpToMacAddressLookup;
 
     /**
-     * @param executor   runs the lookups
-     * @param resolver   does the lookup for an address, this may block
-     * @param clock      the current time in milliseconds
-     * @param ttlMinutes how long details are used for before they are looked up again
+     * Runs the lookups
      */
-    public HostDetailsLookup(@NonNull Executor executor,
-                             @NonNull Function<SourceAndDestinationAddress, HostDetails> resolver,
-                             @NonNull LongSupplier clock,
-                             long ttlMinutes) {
-        this.executor = executor;
-        this.resolver = resolver;
-        this.clock = clock;
-        this.ttlMillis = TimeUnit.MINUTES.toMillis(ttlMinutes);
-        this.sourceIpToDnsNameLookup = new SourceIpToDnsNameLookup();
-        this.sourceIpToMacAddressLookup = new SourceIpToMacAddressLookup();
+    private Executor executor = new ThreadPoolExecutor(
+            10,
+            10,
+            0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1000),
+            new ThreadPoolExecutor.AbortPolicy());
+
+    /**
+     * Does the lookup for an address, this may block
+     */
+    private Function<SourceAndDestinationAddress, HostDetails> resolver = this::lookup;
+
+    /**
+     * The current time in milliseconds
+     */
+    private LongSupplier clock = System::currentTimeMillis;
+
+    private long ttlMillis() {
+        return TimeUnit.MINUTES.toMillis(ttlMinutes);
+    }
+
+    private long failedTtlMillis() {
+        return TimeUnit.MINUTES.toMillis(Math.min(failedTtlMinutes, ttlMinutes));
     }
 
     private boolean isExpired(long timestampMillis, long nowMillis) {
-        return nowMillis - timestampMillis >= ttlMillis;
+        return nowMillis - timestampMillis >= ttlMillis();
     }
 
     /**
@@ -132,12 +144,12 @@ public class HostDetailsLookup {
     public void queueLookup(@NonNull SourceAndDestinationAddress address) {
         long now = clock.getAsLong();
         boolean[] shouldQueue = {false};
-        queuedAtMillis.compute(address, (a, queuedAt) -> {
-            if (queuedAt == null || isExpired(queuedAt, now)) {
+        queueAgainAtMillis.compute(address, (a, queueAgainAt) -> {
+            if (queueAgainAt == null || now >= queueAgainAt) {
                 shouldQueue[0] = true;
-                return now;
+                return now + ttlMillis();
             }
-            return queuedAt;
+            return queueAgainAt;
         });
         if (!shouldQueue[0]) {
             return;
@@ -146,16 +158,22 @@ public class HostDetailsLookup {
             executor.execute(() -> {
                 try {
                     HostDetails details = resolver.apply(address);
-                    data.put(address, new TimestampedDetails(details, clock.getAsLong()));
+                    long lookedUpAt = clock.getAsLong();
+                    data.put(address, new TimestampedDetails(details, lookedUpAt));
+                    if (!details.complete()) {
+                        // Keep what was found, but retry once the failed time to live has passed
+                        queueAgainAtMillis.put(address, lookedUpAt + failedTtlMillis());
+                    }
                     messages.addDebug("Looked up details for " + address.getSourceAndDestinationAddressString());
                 } catch (Exception e) {
-                    // It will be retried once the time to live has passed
+                    // It will be retried once the failed time to live has passed
+                    queueAgainAtMillis.put(address, clock.getAsLong() + failedTtlMillis());
                     messages.addError("Failed to lookup details for " + address.getSourceAndDestinationAddressString(), e);
                 }
             });
         } catch (RejectedExecutionException e) {
             // Allow it to be queued again straight away
-            queuedAtMillis.remove(address, now);
+            queueAgainAtMillis.remove(address, now + ttlMillis());
             messages.addError("Unable to queue details lookup for " + address.getSourceAndDestinationAddressString());
         }
     }
@@ -175,7 +193,9 @@ public class HostDetailsLookup {
         if (details != null && details.destinationHostname() != null) {
             address.setDestinationHostname(details.destinationHostname());
         }
-        if (details != null && details.sourceAddressExtraDetails() != null) {
+        // Partial source details from a failed lookup do not replace complete ones that are already on the address
+        if (details != null && details.sourceAddressExtraDetails() != null
+                && (details.sourceDetailsComplete() || address.getSourceAddressExtraDetails() == null)) {
             address.setSourceAddressExtraDetails(details.sourceAddressExtraDetails());
         }
     }
@@ -189,7 +209,7 @@ public class HostDetailsLookup {
         long now = clock.getAsLong();
         int before = data.size();
         data.entrySet().removeIf(entry -> isExpired(entry.getValue().lookedUpAtMillis(), now));
-        queuedAtMillis.entrySet().removeIf(entry -> isExpired(entry.getValue(), now));
+        queueAgainAtMillis.entrySet().removeIf(entry -> now >= entry.getValue());
         messages.addDebug("Removed " + (before - data.size()) + " expired host details");
     }
 
@@ -203,19 +223,27 @@ public class HostDetailsLookup {
      * The source details use nmap and dnsmasq and are only looked up in hotspot mode.
      */
     public HostDetails lookup(SourceAndDestinationAddress address) {
+        boolean hostnameComplete = true;
         String destinationHostname;
         try {
-            // An IP address literal is not resolved here, the reverse lookup is done by getHostName
+            // An IP address literal is not resolved here, the reverse lookup is done by getHostName.
+            // If there is no name then the IP address is returned, this is not treated as a failure
+            // as many addresses never have a name and it can't be distinguished from a timeout.
             destinationHostname = InetAddress.getByName(address.getDesinationAddressString()).getHostName();
         } catch (Exception e) {
             destinationHostname = null;
+            hostnameComplete = false;
         }
+        boolean sourceDetailsComplete = true;
         String sourceAddressExtraDetails = null;
         if (!address.isSourceAddressClear() && HotSpotModeChecker.isHotSpot()) {
             String detailsFromDns = sourceIpToDnsNameLookup.lookup(address.getSourceAddressString());
             String detailsFromNmap = sourceIpToMacAddressLookup.lookup(address.getSourceAddressString());
+            if (detailsFromDns == null || detailsFromNmap == null) {
+                sourceDetailsComplete = false;
+            }
             sourceAddressExtraDetails = detailsFromDns + " - " + detailsFromNmap;
         }
-        return new HostDetails(destinationHostname, sourceAddressExtraDetails);
+        return new HostDetails(destinationHostname, sourceAddressExtraDetails, hostnameComplete, sourceDetailsComplete);
     }
 }

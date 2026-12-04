@@ -26,8 +26,6 @@ package com.github.vgaj.phd;
 
 import com.github.vgaj.phd.server.address.SourceAndDestinationAddress;
 import com.github.vgaj.phd.server.lookup.HostDetailsLookup;
-import com.github.vgaj.phd.server.lookup.SourceIpToDnsNameLookup;
-import com.github.vgaj.phd.server.lookup.SourceIpToMacAddressLookup;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
@@ -35,7 +33,7 @@ import java.net.UnknownHostException;
 
 public class SourceAndDestinationAddressTests {
     private static HostDetailsLookup makeLookup() {
-        return new HostDetailsLookup(60, new SourceIpToDnsNameLookup(), new SourceIpToMacAddressLookup());
+        return new HostDetailsLookup();
     }
 
     @Test
